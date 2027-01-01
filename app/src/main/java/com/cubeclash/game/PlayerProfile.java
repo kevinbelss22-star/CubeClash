@@ -116,8 +116,17 @@ final class PlayerProfile {
             this.delta=delta;this.actualDelta=actualDelta;this.gold=gold;this.rubies=rubies;this.newStage=newStage;
         }
     }
-    /** To be called once by the future authoritative match-end logic. Saves reward and points atomically. */
-    MatchResult applyMatchResult(int myTowers,int theirTowers){
+    /** Normal match completion is idempotent and saves points and milestone rewards in one commit. */
+    synchronized MatchResult applyBattleResult(String matchId,int myTowers,int theirTowers){
+        if(matchId==null||matchId.isEmpty())return null;
+        if(matchId.equals(preferences.getString("last_battle_id",""))){
+            return new MatchResult(preferences.getInt("last_battle_delta",0),preferences.getInt("last_battle_actual",0),
+                    preferences.getInt("last_battle_gold",0),preferences.getInt("last_battle_rubies",0),preferences.getInt("last_battle_stage",0)==1);
+        }
+        return applyMatchResultInternal(myTowers,theirTowers,matchId);
+    }
+    synchronized MatchResult applyMatchResult(int myTowers,int theirTowers){return applyMatchResultInternal(myTowers,theirTowers,null);}
+    private MatchResult applyMatchResultInternal(int myTowers,int theirTowers,String battleId){
         int delta=StageProgress.delta(myTowers,theirTowers);
         int next=StageProgress.pointsAfter(victoryPoints,delta);
         int newBits=StageProgress.reachedMask(next)&~rewardedMilestones;
@@ -127,9 +136,13 @@ final class PlayerProfile {
         boolean unlock=!forestUnlocked()&&StageProgress.forestUnlocked(nextMask);
         int nextWins=delta>0&&wins<Integer.MAX_VALUE?wins+1:wins;
         boolean pending=pendingStageCelebration||unlock;
-        if(!preferences.edit().putInt("victory_points",next).putInt("rewarded_milestones",nextMask)
+        SharedPreferences.Editor transaction=preferences.edit().putInt("victory_points",next).putInt("rewarded_milestones",nextMask)
                 .putInt("wins",nextWins).putInt("gold",nextGold).putInt("rubies",nextRubies)
-                .putInt("stage_celebration",pending?1:0).commit())return null;
+                .putInt("stage_celebration",pending?1:0);
+        if(battleId!=null)transaction.putString("last_battle_id",battleId).putInt("last_battle_delta",delta)
+                .putInt("last_battle_actual",next-victoryPoints).putInt("last_battle_gold",nextGold-gold)
+                .putInt("last_battle_rubies",nextRubies-rubies).putInt("last_battle_stage",unlock?1:0);
+        if(!transaction.commit())return null;
         MatchResult result=new MatchResult(delta,next-victoryPoints,nextGold-gold,nextRubies-rubies,unlock);
         victoryPoints=next;rewardedMilestones=nextMask;wins=nextWins;gold=nextGold;rubies=nextRubies;pendingStageCelebration=pending;
         return result;

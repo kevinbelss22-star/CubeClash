@@ -64,7 +64,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onResume(){super.onResume();active=true;if(audio!=null&&!showingError)audio.resume();}
-    @Override protected void onPause(){active=false;if(audio!=null)audio.pause();super.onPause();}
+    @Override protected void onPause(){active=false;if(gameView!=null)gameView.pauseCombat();if(audio!=null)audio.pause();super.onPause();}
     @Override protected void onDestroy(){if(audio!=null){audio.release();audio=null;}super.onDestroy();}
     @Override public void onBackPressed() {
         if(gameView!=null && gameView.handleBack()) return;
@@ -125,7 +125,7 @@ public final class MainActivity extends Activity {
         body.addView(title);
         TextView message = new TextView(this);
         message.setText("Es ist ein Fehler aufgetreten. Schicke bitte einen Screenshot dieser Diagnose an den Entwickler. Es wurden keine Daten übertragen.\n\n"
-                + "Android " + Build.VERSION.SDK_INT + " · Cube Clash 0.7.0\n\n" + report);
+                + "Android " + Build.VERSION.SDK_INT + " · Cube Clash 0.8.0\n\n" + report);
         message.setTextIsSelectable(true);
         message.setTextSize(14);
         message.setTextColor(0xfff8fbee);

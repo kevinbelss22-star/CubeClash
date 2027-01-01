@@ -202,6 +202,32 @@ shot earth-cooldown
 prefs cubeclash_profile > smoke-results/earth-claimed.xml
 grep -q 'name="earth_next"' smoke-results/earth-claimed.xml
 ! grep -q 'name="pending_chest">EARTH;' smoke-results/earth-claimed.xml
+# Actual offline match, card deployment, pause/resume and end-of-match atomic result.
+tap 200 "$((h-w*143/400))"
+shot live-battle
+tap 123 "$((h-w*70/400))"
+shot live-card-selected
+tap 150 "$((h-w*260/400))"
+sleep 5
+shot live-battle-action
+back
+shot match-paused
+back
+sleep 1
+shot match-resumed
+back
+center 200 65
+shot surrender-confirm
+center 200 39
+shot battle-result
+prefs cubeclash_profile > smoke-results/battle-result.xml
+grep -q 'name="last_battle_id"' smoke-results/battle-result.xml
+grep -q 'name="last_battle_delta" value="-32"' smoke-results/battle-result.xml
+grep -q 'name="victory_points" value="0"' smoke-results/battle-result.xml
+back
+shot returned-from-match
+prefs cubeclash_profile > smoke-results/battle-returned.xml
+cmp smoke-results/battle-result.xml smoke-results/battle-returned.xml
 adb logcat -d -s AndroidRuntime:E CubeClash:E > smoke-results/crashes.txt
 adb logcat -d -s CubeClash:I > smoke-results/navigation.txt
 cat smoke-results/crashes.txt smoke-results/navigation.txt
@@ -225,4 +251,7 @@ grep -q 'Stage result: 3:0 delta 32 points 256' smoke-results/navigation.txt
 grep -q 'Stage unlocked: Waldlichtung' smoke-results/navigation.txt
 grep -q 'Stage result: 1:2 delta -28 points 228' smoke-results/navigation.txt
 grep -q "Chest opened: EARTH rewards " smoke-results/navigation.txt
-echo "PASS: stage, deck, isolated profiles, free chest, cooldown and interrupted reward recovery."
+grep -q 'Battle started: Ausbildungs Lager deck' smoke-results/navigation.txt
+grep -q 'Battle deployed: rekrut' smoke-results/navigation.txt
+grep -q 'Battle result saved: 0:3 delta -32 points 0' smoke-results/navigation.txt
+echo "PASS: stage, deck, isolated profiles, chest recovery, real combat deployment, pause and surrender result."

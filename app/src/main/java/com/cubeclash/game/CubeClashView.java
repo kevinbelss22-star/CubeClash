@@ -36,6 +36,19 @@ public final class CubeClashView extends View {
     private final Bitmap world;
     private final Bitmap splashArt;
     private final Bitmap arenaArt, forestArt, chestAtlas;
+    private final Bitmap combatBoard,combatForestBoard,combatTowerArt,combatUnitArt;
+    private CombatEngine combat;
+    private long combatFrame,combatNoticeUntil;
+    private String combatId="",combatNotice="";
+    private boolean combatPaused,combatConfirmSurrender,combatSaveAttempted,combatResultSound;
+    private PlayerProfile.MatchResult battleResult;
+    private int combatSelected=-1;
+    private float dragX,dragY;
+    private boolean combatDragging;
+    private float fieldLeft,fieldTop,fieldRight,fieldBottom,handTop;
+    private final ArrayList<Hit> combatHits=new ArrayList<>();
+    private static final int PAUSE_BATTLE=900,RESUME_BATTLE=901,SURRENDER_BATTLE=902,CONFIRM_SURRENDER=903,RETURN_BATTLE=904,RETRY_BATTLE_SAVE=905;
+    private static final int BATTLE_HELP=19;
     private GameAudio audio;
     private final Random lootRandom=new java.security.SecureRandom();
     private ChestLoot.Type selectedChest=ChestLoot.Type.EARTH;
@@ -113,6 +126,10 @@ public final class CubeClashView extends View {
         arenaArt = BitmapFactory.decodeResource(getResources(), R.drawable.training_arena, options);
         forestArt = BitmapFactory.decodeResource(getResources(), R.drawable.forest_arena, options);
         chestAtlas = BitmapFactory.decodeResource(getResources(), R.drawable.chest_atlas, options);
+        combatBoard=BitmapFactory.decodeResource(getResources(), R.drawable.battle_board, options);
+        combatForestBoard=BitmapFactory.decodeResource(getResources(), R.drawable.battle_forest, options);
+        combatTowerArt=BitmapFactory.decodeResource(getResources(), R.drawable.battle_towers, options);
+        combatUnitArt=BitmapFactory.decodeResource(getResources(), R.drawable.battle_units, options);
         for(int i=0;i<cardArt.length;i++)cardArt[i]=BitmapFactory.decodeResource(getResources(),CardCatalog.ALL[i].art,options);
         Random random = new Random(217);
         for (float[] s : sparks) {
@@ -168,13 +185,15 @@ public final class CubeClashView extends View {
             drawLoading(canvas, elapsed, progress);
         } else if(modeChoice){
             drawModeChoice(canvas,elapsed);
+        } else if(combat!=null) {
+            drawCombat(canvas);
         } else {
             drawLobby(canvas, elapsed);
         }
         canvas.restore();
         // 24 fps for ambient animation; transitions/loading use frame callbacks.
         if (isShown() && getWindowVisibility() == View.VISIBLE) {
-            if (loading || switching || modeChoice || (overlay==CHEST_REVEAL&&SystemClock.uptimeMillis()-chestStarted<1500)) postInvalidateOnAnimation();
+            if (loading || switching || modeChoice || (combat!=null&&!combatPaused&&combat.phase!=CombatEngine.Phase.FINISHED) || (overlay==CHEST_REVEAL&&SystemClock.uptimeMillis()-chestStarted<1500)) postInvalidateOnAnimation();
             else postInvalidateDelayed(page == HOME ? 42 : 100);
         }
     }
@@ -191,6 +210,7 @@ public final class CubeClashView extends View {
         if(loading||renderFailed||getWidth()==0)return true;
         float scale=getWidth()/WIDTH;
         float x=event.getX()/scale,y=event.getY()/scale;
+        if(combat!=null)return combatTouch(event.getActionMasked(),x,y);
         switch(event.getActionMasked()){
             case MotionEvent.ACTION_DOWN:
                 downX=x;downY=y;touchCancelled=false;verticalDrag=false;stageDrag=false;scrollAtDown=cardsScroll;stageScrollAtDown=stageScroll;
@@ -239,7 +259,7 @@ public final class CubeClashView extends View {
                 if(tap&&page==HOME&&x>=8&&x<=91&&y>=navY()-98&&y<=navY()-16){
                     selectedChest=ChestLoot.Type.EARTH;overlay=CHEST_DETAIL;modalHits.clear();notice="";invalidate();performClick();return true;
                 }
-                if(tap&&page==HOME&&x>=96&&x<=304&&y>=navY()-89&&y<=navY()-22){performClick();return true;}
+                if(tap&&page==HOME&&x>=96&&x<=304&&y>=navY()-89&&y<=navY()-22){startCombat();performClick();return true;}
                 if(tap&&page==HOME&&x>=47&&x<=353&&y>=navY()-168&&y<=navY()-103){
                     openStageRoad();performClick();return true;
                 }
@@ -266,6 +286,13 @@ public final class CubeClashView extends View {
 
     boolean handleBack(){
         if(loading||modeChoice)return false;
+        if(combat!=null){
+            if(combat.phase==CombatEngine.Phase.FINISHED){if(battleResult!=null)exitCombat();return true;}
+            if(combatConfirmSurrender){combatConfirmSurrender=false;invalidate();}
+            else if(combatPaused)resumeCombat();
+            else pauseCombat();
+            return true;
+        }
         if(overlay!=NONE){
             if(overlay==CHEST_REVEAL){finishChest();return true;}
             if(overlay==CHEST_DETAIL||overlay==CHEST_INVENTORY){overlay=CHEST_CATALOG;modalHits.clear();invalidate();return true;}
@@ -312,7 +339,9 @@ public final class CubeClashView extends View {
             return;
         }
         if(action==CLOSE){handleBack();return;}
-        if(overlay==SETTINGS){
+        if(overlay==BATTLE_HELP){
+            if(action==906){overlay=NONE;selectPage(CARDS);}
+        }else if(overlay==SETTINGS){
             if(action==OPEN_DEV&&BuildConfig.DEBUG&&profile.development){overlay=DEV_TOOLS;Log.i("CubeClash","Development settings opened");}
             else if(action==MODE_SWITCH)goToModeChoice();
             else if(action==OPEN_AUDIO)overlay=AUDIO_SETTINGS;
@@ -464,6 +493,7 @@ public final class CubeClashView extends View {
         else if(overlay==CHEST_DETAIL)drawChestDetail(c);
         else if(overlay==CHEST_REVEAL)drawChestReveal(c);
         else if(overlay==CHEST_INVENTORY)drawChestInventory(c);
+        else if(overlay==BATTLE_HELP)drawBattleDeckHelp(c);
         else if(overlay==FILTER)drawFilters(c);
         else if(overlay==ESSENCE_PREVIEW)drawEssencePreview(c);
         else if(overlay==STAGE_ROAD)drawStageRoad(c);
@@ -957,6 +987,308 @@ public final class CubeClashView extends View {
         modeButton(c,34,y+62,332,64,"Hintergrundmusik · "+(music?"AN":"AUS"),"Eigenes Fantasy-Menu-Theme",TOGGLE_MUSIC,music?0xff28665c:0xff3d4b61,music?MINT:MUTED);
         modeButton(c,34,y+137,332,64,"Soundeffekte · "+(fx?"AN":"AUS"),"Klicks, Wechsel und Kisten",TOGGLE_EFFECTS,fx?0xff28665c:0xff3d4b61,fx?MINT:MUTED);
         text(c,"Audio pausiert beim Verlassen der App.",200,y+235,12,MUTED,bold,Paint.Align.CENTER);
+    }
+    // Real local battle mode. The lobby is not drawn or interactive while a match is active.
+    private void startCombat(){
+        if(profile.deckCount()<4){overlay=BATTLE_HELP;modalHits.clear();invalidate();return;}
+        combat=new CombatEngine(profile.deck,profile.levels,profile.forestUnlocked(),System.nanoTime());
+        combatId=java.util.UUID.randomUUID().toString();combatFrame=SystemClock.uptimeMillis();
+        combatPaused=false;combatConfirmSurrender=false;combatSelected=-1;combatDragging=false;
+        combatSaveAttempted=false;combatResultSound=false;battleResult=null;combatHits.clear();
+        combatNotice="Wähle eine Karte und tippe auf deine Spielfeldhälfte.";combatNoticeUntil=combatFrame+4800;
+        overlay=NONE;sound(1);
+        setContentDescription("Cube Clash Kampf. Fünf Minuten. Offline gegen KI.");
+        Log.i("CubeClash","Battle started: "+profile.stageName()+" deck "+profile.deckCount());
+        invalidate();
+    }
+    void pauseCombat(){
+        if(combat!=null&&combat.phase!=CombatEngine.Phase.FINISHED){
+            combatPaused=true;combatConfirmSurrender=false;combatDragging=false;combatSelected=-1;invalidate();
+        }
+    }
+    private void resumeCombat(){combatPaused=false;combatConfirmSurrender=false;combatFrame=SystemClock.uptimeMillis();combatHits.clear();invalidate();}
+    private void saveBattle(){
+        if(combat==null||combat.phase!=CombatEngine.Phase.FINISHED||battleResult!=null)return;
+        combatSaveAttempted=true;
+        battleResult=profile.applyBattleResult(combatId,combat.resultPlayer,combat.resultEnemy);
+        if(battleResult!=null){
+            Log.i("CubeClash","Battle result saved: "+combat.resultPlayer+":"+combat.resultEnemy+" delta "+battleResult.delta+" points "+profile.victoryPoints);
+            if(!combatResultSound){sound(combat.winner==CombatEngine.PLAYER?3:1);combatResultSound=true;}
+        }
+    }
+    private void exitCombat(){
+        if(battleResult==null)return;
+        combat=null;combatPaused=false;combatSelected=-1;combatDragging=false;combatHits.clear();overlay=NONE;
+        page=HOME;previousPage=HOME;switching=false;announcePage();
+        if(profile.pendingStageCelebration)showStageUnlock();
+        invalidate();
+    }
+    private void battleHint(String hint){combatNotice=hint;combatNoticeUntil=SystemClock.uptimeMillis()+2150;invalidate();}
+    private boolean combatTouch(int action,float x,float y){
+        if(combat==null)return true;
+        if(action==MotionEvent.ACTION_CANCEL){combatDragging=false;invalidate();return true;}
+        if(action==MotionEvent.ACTION_DOWN){
+            downX=x;downY=y;dragX=x;dragY=y;combatDragging=false;
+            if(!combatPaused&&combat.playable()){
+                int slot=handSlot(x,y);
+                if(slot>=0){combatSelected=slot;combatDragging=true;performClick();invalidate();}
+            }
+            return true;
+        }
+        if(action==MotionEvent.ACTION_MOVE){dragX=x;dragY=y;if(combatDragging||combatSelected>=0)invalidate();return true;}
+        if(action!=MotionEvent.ACTION_UP)return true;
+        boolean tap=Math.abs(x-downX)<20&&Math.abs(y-downY)<20;dragX=x;dragY=y;
+        if(tap)for(Hit hit:new ArrayList<>(combatHits))if(hit.rect.contains(x,y)){
+            switch(hit.action){
+                case PAUSE_BATTLE:pauseCombat();break;
+                case RESUME_BATTLE:resumeCombat();break;
+                case SURRENDER_BATTLE:combatConfirmSurrender=true;invalidate();break;
+                case CONFIRM_SURRENDER:combat.surrender();combatPaused=false;saveBattle();invalidate();break;
+                case RETURN_BATTLE:exitCombat();break;
+                case RETRY_BATTLE_SAVE:saveBattle();invalidate();break;
+            }
+            combatDragging=false;performClick();return true;
+        }
+        if(combatPaused||!combat.playable()){combatDragging=false;return true;}
+        if(combatSelected>=0&&x>=fieldLeft&&x<=fieldRight&&y>=fieldTop&&y<=fieldBottom){
+            float wx=(x-fieldLeft)/(fieldRight-fieldLeft)*CombatEngine.W,wy=(y-fieldTop)/(fieldBottom-fieldTop)*CombatEngine.H;
+            int id=combat.sides[CombatEngine.PLAYER].hand[combatSelected];
+            CombatEngine.Placement result=combat.deploy(CombatEngine.PLAYER,combatSelected,wx,wy);
+            if(result==CombatEngine.Placement.OK){sound(1);combatSelected=-1;combatNotice="";Log.i("CubeClash","Battle deployed: "+CardCatalog.ALL[id].id);}
+            else {
+                switch(result){
+                    case NOT_ENOUGH:battleHint("Nicht genug Kampfessenz.");break;
+                    case OUTSIDE:battleHint("Einheiten nur auf deiner Seite platzieren.");break;
+                    case OCCUPIED:battleHint("Dieser Platz ist besetzt.");break;
+                    case LIMIT:battleHint("Zu viele Einheiten auf dem Feld.");break;
+                    default:battleHint("Karte kann gerade nicht eingesetzt werden.");
+                }
+            }
+        }
+        combatDragging=false;invalidate();return true;
+    }
+    private int handSlot(float x,float y){
+        if(combat==null||y<handTop+38||y>handTop+110||x<11||x>389)return -1;
+        int n=combat.sides[0].hand.length;float width=72,gap=5,start=(400-(n*width+(n-1)*gap))/2;
+        for(int i=0;i<n;i++)if(x>=start+i*(width+gap)&&x<=start+i*(width+gap)+width)return i;
+        return -1;
+    }
+    private void drawBattleDeckHelp(Canvas c){
+        modalHits.clear();fill(c,0,0,400,h,0xc006102b);float y=h*.5f-112;
+        panel(c,20,y,360,224,10,0xff193642,0xff74c6b8);closeButton(c,343,y+9);
+        text(c,"DECK VORBEREITEN",37,y+35,20,GOLD,heavy,Paint.Align.LEFT);
+        wrap(c,"Du benötigst mindestens 4 freigeschaltete Karten im aktiven Deck. Dein Startdeck hat 8.",200,y+82,316,15,WHITE,bold,Paint.Align.CENTER,3,21);
+        actionButton(c,35,y+166,330,40,"Deck bearbeiten",906,true,0xff28776b,MINT);
+    }
+    private float bx(float x){return fieldLeft+x/CombatEngine.W*(fieldRight-fieldLeft);}
+    private float by(float y){return fieldTop+y/CombatEngine.H*(fieldBottom-fieldTop);}
+    private float boardScale(){return Math.min((fieldRight-fieldLeft)/CombatEngine.W,(fieldBottom-fieldTop)/CombatEngine.H);}
+    private int teamColor(int team){return team==CombatEngine.PLAYER?0xff61e6ec:0xffff8c72;}
+    private String matchClock(long ms){long secs=(ms+999)/1000;return String.format(Locale.GERMANY,"%02d:%02d",secs/60,secs%60);}
+    private void combatButton(Canvas c,float x,float y,float w,float hh,String label,int id,int base,int edge){
+        panel(c,x,y,w,hh,7,base,edge);
+        outlined(c,label,x+w/2,y+hh*.64f,fitText(label,w-12,16,heavy),WHITE,INK,1.3f,heavy,Paint.Align.CENTER);
+        combatHits.add(new Hit(x,y,x+w,y+hh,id));
+    }
+    private void drawCombat(Canvas c){
+        long now=SystemClock.uptimeMillis();
+        if(!combatPaused&&combat.phase!=CombatEngine.Phase.FINISHED){
+            CombatEngine.Phase old=combat.phase;
+            combat.advance(Math.max(0,now-combatFrame));combatFrame=now;
+            if(old!=combat.phase){
+                if(combat.phase==CombatEngine.Phase.BOOST){battleHint("Kampf-Boost! Kampfessenz regeneriert doppelt so schnell.");sound(1);Log.i("CubeClash","Battle phase: BOOST");}
+                if(combat.phase==CombatEngine.Phase.DRAIN){battleHint("Turm-Entscheidung! Alle Türme verlieren LP.");combatSelected=-1;sound(1);Log.i("CubeClash","Battle phase: DRAIN");}
+            }
+        }else combatFrame=now;
+        if(combat.phase==CombatEngine.Phase.FINISHED&&!combatSaveAttempted)saveBattle();
+        combatHits.clear();
+        fill(c,0,0,400,h,0xff102736);gradientRect(c,0,0,400,h,0xff152d40,0xff081a2b);
+        float top=headerY(),bottom=h-Math.max(bottomSafe,10);
+        handTop=bottom-132;
+        fieldTop=top+77;fieldBottom=handTop-5;fieldLeft=9;fieldRight=391;
+        panel(c,8,top,384,69,9,0xff1d3948,0xff75b9bc);
+        text(c,profile.stageName().toUpperCase(Locale.GERMANY),19,top+14,11,GOLD,heavy,Paint.Align.LEFT);
+        text(c,"DU",23,top+35,11,MINT,heavy,Paint.Align.LEFT);
+        text(c,String.valueOf(combat.score(0)),63,top+55,29,teamColor(0),heavy,Paint.Align.CENTER);
+        crown(c,28,top+51,12);
+        text(c,"KI-GEGNER",292,top+14,10,0xffffad9f,bold,Paint.Align.CENTER);
+        text(c,String.valueOf(combat.score(1)),292,top+55,29,teamColor(1),heavy,Paint.Align.CENTER);
+        crown(c,322,top+49,10);
+        String clock=combat.phase==CombatEngine.Phase.DRAIN?"LP":combat.phase==CombatEngine.Phase.FINISHED?"ENDE":matchClock(combat.remaining());
+        int clockColor=combat.phase==CombatEngine.Phase.BOOST?GOLD:combat.phase==CombatEngine.Phase.DRAIN?RUBY:WHITE;
+        panel(c,129,top+18,142,38,7,0xff0c202a,combat.phase==CombatEngine.Phase.ROUND?0xff637f85:clockColor);
+        outlined(c,clock,200,top+44,27,clockColor,INK,1.5f,heavy,Paint.Align.CENTER);
+        String phase=combat.phase==CombatEngine.Phase.BOOST?"KAMPF-BOOST ×2":combat.phase==CombatEngine.Phase.DRAIN?"TURM-ENTSCHEIDUNG":combat.phase==CombatEngine.Phase.FINISHED?"MATCH BEENDET":"5-MINUTEN-MATCH";
+        text(c,phase,200,top+65,10,clockColor,heavy,Paint.Align.CENTER);
+        if(combat.phase!=CombatEngine.Phase.FINISHED)combatButton(c,346,top+25,36,32,"Ⅱ",PAUSE_BATTLE,0xff315366,0xff96c2ce);
+        drawBattlefield(c);
+        drawBattleHand(c,bottom);
+        if(combat.phase==CombatEngine.Phase.FINISHED)drawBattleResult(c);
+        else if(combatPaused)drawBattlePause(c);
+    }
+    private void drawBattlefield(Canvas c){
+        panel(c,5,fieldTop-3,390,fieldBottom-fieldTop+6,7,0xff644c37,0xffb7a074);
+        c.save();c.clipRect(fieldLeft,fieldTop,fieldRight,fieldBottom);
+        Bitmap art=combat.forest?combatForestBoard:combatBoard;
+        if(art!=null){color(WHITE);c.drawBitmap(art,null,new RectF(fieldLeft,fieldTop,fieldRight,fieldBottom),p);}
+        else fill(c,fieldLeft,fieldTop,fieldRight,fieldBottom,0xff4c8b49);
+        float middle=by(CombatEngine.MID);
+        // Faint team borders and a placement overlay while a troop card is selected.
+        gradientRect(c,fieldLeft,fieldTop,fieldRight,by(2.2f),0x38ff5e3b,0x00ff5e3b);
+        gradientRect(c,fieldLeft,by(17.8f),fieldRight,fieldBottom,0x0000e0ec,0x3800e0ec);
+        if(combat.playable()&&combatSelected>=0&&combatSelected<combat.sides[0].hand.length){
+            CardCatalog.Card card=CardCatalog.ALL[combat.sides[0].hand[combatSelected]];
+            if(!card.spell()){
+                fill(c,fieldLeft,fieldTop,fieldRight,by(10.75f),0x348b152a);
+                fill(c,fieldLeft,by(10.75f),fieldRight,fieldBottom,0x1c32ffcc);
+                line(c,fieldLeft,by(10.75f),fieldRight,by(10.75f),2,0xa0b0ffff);
+            }
+            if(combatDragging&&dragX>=fieldLeft&&dragX<=fieldRight&&dragY>=fieldTop&&dragY<=fieldBottom){
+                float wx=(dragX-fieldLeft)/(fieldRight-fieldLeft)*CombatEngine.W,wy=(dragY-fieldTop)/(fieldBottom-fieldTop)*CombatEngine.H;
+                boolean valid=combat.placement(0,combatSelected,wx,wy)==CombatEngine.Placement.OK;
+                float r=boardScale()*(card.spell()?1.75f:.65f);
+                circle(c,dragX,dragY,r,valid?0x6070f5d0:0x70ff5673);
+                p.setStyle(Paint.Style.STROKE);p.setColor(valid?MINT:RUBY);p.setStrokeWidth(2);c.drawCircle(dragX,dragY,r,p);p.setStyle(Paint.Style.FILL);
+                atlasCombat(c,combatUnitArt,4,combat.sides[0].hand[combatSelected],dragX-22,dragY-31,44,44);
+            }
+        }
+        if(combat.phase==CombatEngine.Phase.DRAIN){fill(c,fieldLeft,fieldTop,fieldRight,fieldBottom,0x20ff3030);}
+        // Sort by field depth so front miniatures are drawn over those behind them.
+        ArrayList<CombatEngine.Actor> actors=new ArrayList<>();
+        for(CombatEngine.Tower[] team:combat.towers)for(CombatEngine.Tower t:team)actors.add(t);
+        actors.addAll(combat.units);actors.sort((a,b)->Float.compare(a.y,b.y));
+        for(CombatEngine.Actor a:actors){
+            if(a instanceof CombatEngine.Tower)drawCombatTower(c,(CombatEngine.Tower)a);
+            else if(a.alive())drawCombatUnit(c,(CombatEngine.Unit)a);
+        }
+        for(CombatEngine.Fx fx:combat.effects)drawCombatFx(c,fx);
+        if(combat.phase==CombatEngine.Phase.DRAIN){
+            panel(c,81,middle-15,238,30,7,0xe6462030,0xffffaa8b);
+            text(c,"−120 LP/S AN ALLEN TÜRMEN",200,middle+5,12,WHITE,heavy,Paint.Align.CENTER);
+        }else if(combat.phase==CombatEngine.Phase.BOOST){
+            line(c,fieldLeft+2,fieldTop+2,fieldRight-2,fieldTop+2,3,GOLD);
+            line(c,fieldLeft+2,fieldBottom-2,fieldRight-2,fieldBottom-2,3,GOLD);
+        }
+        c.restore();
+    }
+    private void atlasCombat(Canvas c,Bitmap atlas,int columns,int index,float x,float y,float w,float hh){
+        if(atlas==null)return;
+        int u=atlas.getWidth()/columns,v=atlas.getHeight()/columns,xx=index%columns,yy=index/columns;
+        color(WHITE);c.drawBitmap(atlas,new Rect(xx*u,yy*v,(xx+1)*u,(yy+1)*v),new RectF(x,y,x+w,y+hh),p);
+    }
+    private void hpBar(Canvas c,float x,float y,float w,float hh,float hp,float max,int team,boolean number){
+        round(c,x-w/2-1,y-1,x+w/2+1,y+hh+1,2,0xe9142226);
+        float fraction=CombatEngine.clamp(hp/max,0,1);
+        if(fraction>0)round(c,x-w/2,y,x-w/2+w*fraction,y+hh,2,teamColor(team));
+        if(number)outlined(c,Integer.toString((int)Math.ceil(hp)),x,y+hh+12,12,WHITE,INK,2,heavy,Paint.Align.CENTER);
+    }
+    private void drawCombatTower(Canvas c,CombatEngine.Tower t){
+        float x=bx(t.x),y=by(t.y),size=boardScale()*(t.core?3.30f:2.95f);
+        if(!t.alive()){
+            panel(c,x-size*.33f,y-size*.17f,size*.66f,size*.37f,4,0xff77716b,0xffa7a29b);
+            isoCube(c,x-10,y+3,9,0xffaaa497,0xff70695f,0xff4f4a44);
+            isoCube(c,x+10,y-2,11,0xffaba49a,0xff746b62,0xff534b43);
+            return;
+        }
+        color(0x6006131b);c.drawOval(new RectF(x-size*.39f,y-size*.12f,x+size*.39f,y+size*.27f),p);
+        circle(c,x,y+size*.12f,size*.25f,t.team==0?0x8866e4ff:0x88ff8065);
+        int sprite=t.core?2+t.team:t.team;
+        float spriteY=Math.max(fieldTop+2,Math.min(y-size*.71f,fieldBottom-size-17));
+        if(combatTowerArt!=null)atlasCombat(c,combatTowerArt,2,sprite,x-size/2,spriteY,size,size);
+        else fort(c,x,y-size*.14f,size*.35f,teamColor(t.team));
+        if(t.flash>0)circle(c,x,y-size*.12f,size*.19f,0x55ffffff);
+        hpBar(c,x,Math.min(fieldBottom-19,spriteY+size-3),Math.min(72,size*.78f),5,t.hp,t.maxHp,t.team,true);
+    }
+    private void drawCombatUnit(Canvas c,CombatEngine.Unit u){
+        float sc=boardScale(),size=sc*(u.card.count>1?1.12f:u.building?1.72f:u.card.type.equals("Tank Einheit")?1.82f:1.55f);
+        float x=bx(u.x),base=by(u.y),y=base-(u.flying?sc*.42f:0);
+        if(u.flying)y+=(float)Math.sin(combat.elapsed*.005+u.x)*2.3f;
+        color(0x80091425);c.drawOval(new RectF(x-size*.3f,base-size*.07f,x+size*.3f,base+size*.17f),p);
+        circle(c,x,base+size*.06f,size*.22f,u.team==0?0xac24c8e8:0xacff5c4c);
+        if(combatUnitArt!=null)atlasCombat(c,combatUnitArt,4,u.id,x-size*.5f,y-size*.69f,size,size);
+        else {circle(c,x,y-5,size*.31f,teamColor(u.team));drawArt(c,u.id,x-size*.30f,y-size*.50f,size*.60f,size*.63f);}
+        if(u.flash>0)circle(c,x,y-size*.15f,size*.15f,0x70ffffff);
+        hpBar(c,x,y-size*.67f,Math.max(14,size*.64f),3,u.hp,u.maxHp,u.team,false);
+    }
+    private void drawCombatFx(Canvas c,CombatEngine.Fx f){
+        float a=CombatEngine.clamp(f.age/f.duration,0,1),x=bx(f.x),y=by(f.y),tx=bx(f.tx),ty=by(f.ty),r=boardScale()*f.radius;
+        int clr=f.kind==CombatEngine.Fx.HEAL?0xff8affaa:f.kind==CombatEngine.Fx.SPELL?GOLD:teamColor(f.team);
+        int alpha=(int)((1-a)*170);int translucent=(alpha<<24)|(clr&0xffffff);
+        if(f.kind==CombatEngine.Fx.SHOT){
+            float xx=x+(tx-x)*a,yy=y+(ty-y)*a;
+            line(c,x,y,xx,yy,1.5f,translucent);circle(c,xx,yy,3.2f,clr);
+        }else if(f.kind==CombatEngine.Fx.HEAL){
+            line(c,x,y,tx,ty,3,translucent);text(c,"+",tx,ty-6-a*16,18,0xffc2ffb3,heavy,Paint.Align.CENTER);
+        }else {
+            float rr=Math.max(2,r*(.5f+.5f*a));circle(c,tx,ty,rr,(alpha/4<<24)|(clr&0xffffff));
+            p.setShader(null);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2);p.setColor(translucent);c.drawCircle(tx,ty,rr,p);p.setStyle(Paint.Style.FILL);
+            if(f.kind==CombatEngine.Fx.FALL)for(int i=0;i<8;i++){double ang=i*Math.PI/4;float px=tx+(float)Math.cos(ang)*rr,py=ty+(float)Math.sin(ang)*rr;round(c,px-3,py-3,px+3,py+3,1,translucent);}
+        }
+    }
+    private void drawBattleHand(Canvas c,float bottom){
+        CombatEngine.Side side=combat.sides[0];float y=handTop;
+        panel(c,7,y,386,bottom-y,8,0xff173343,0xff77c4c5);
+        text(c,"KAMPFESSENZ",18,y+15,11,MINT,heavy,Paint.Align.LEFT);
+        int energy=side.essence.balance();
+        text(c,energy+" / 12",379,y+15,13,WHITE,heavy,Paint.Align.RIGHT);
+        for(int i=0;i<BattleEssence.CAP;i++){
+            float xx=18+i*30.5f;round(c,xx,y+20,xx+27.5f,y+32,3,0xff30485b);
+            if(i<energy)round(c,xx,y+20,xx+27.5f,y+32,3,0xffa17cf0);
+            else if(i==energy&&combat.playable()&&side.essence.progress()>0)round(c,xx,y+20,xx+27.5f*side.essence.progress(),y+32,3,0xff7048a7);
+        }
+        int n=side.hand.length;float w=72,gap=5,start=(400-(n*w+(n-1)*gap))/2;
+        for(int i=0;i<n;i++){
+            int id=side.hand[i];CardCatalog.Card card=CardCatalog.ALL[id];float x=start+i*(w+gap),cy=y+38;
+            boolean selected=combatSelected==i,affordable=energy>=card.cost&&combat.playable();
+            panel(c,x,cy,w,72,6,selected?0xff216b62:0xff254250,selected?MINT:card.rarity.color);
+            drawArt(c,id,x+4,cy+4,w-8,43);
+            if(!affordable)round(c,x+4,cy+4,x+w-4,cy+47,3,0x86051725);
+            octagon(c,x+12,cy+12,11,0xff7048bb);
+            outlined(c,Integer.toString(card.cost),x+12,cy+16,13,WHITE,INK,1.2f,heavy,Paint.Align.CENTER);
+            text(c,"Lv. "+side.level[id],x+w-5,cy+42,9,WHITE,heavy,Paint.Align.RIGHT);
+            boundedText(c,card.name,x+3,cy+48,x+w-3,cy+70,10,affordable?WHITE:MUTED,bold,Paint.Align.CENTER);
+        }
+        String hint=combatNoticeUntil>SystemClock.uptimeMillis()&&!combatNotice.isEmpty()?combatNotice:
+                combatSelected>=0?"Karte platzieren · "+CardCatalog.ALL[side.hand[combatSelected]].name:
+                combat.playable()?"Nächste: "+(side.next()<0?"—":CardCatalog.ALL[side.next()].name)+"  ·  +1 / "+decimalOne(side.essence.secondsPerUnit()/(combat.phase==CombatEngine.Phase.BOOST?2:1))+" s":
+                "Entscheidung läuft";
+        boundedText(c,hint,15,y+112,385,bottom-3,11,MUTED,bold,Paint.Align.CENTER);
+    }
+    private void drawBattlePause(Canvas c){
+        combatHits.clear();fill(c,0,0,400,h,0xbc071728);
+        float y=h*.5f-120;panel(c,24,y,352,240,12,0xff173747,0xff87d2c8);
+        text(c,combatConfirmSurrender?"MATCH AUFGEBEN?":"KAMPF PAUSIERT",200,y+36,23,GOLD,heavy,Paint.Align.CENTER);
+        if(combatConfirmSurrender){
+            wrap(c,"Aufgeben zählt als 0:3-Niederlage und kostet bis zu 32 Siegespunkte.",200,y+76,300,15,WHITE,bold,Paint.Align.CENTER,3,20);
+            combatButton(c,40,y+138,320,43,"Aufgeben bestätigen",CONFIRM_SURRENDER,0xff823e49,0xffffaa9d);
+            combatButton(c,40,y+190,320,36,"Weiterkämpfen",RESUME_BATTLE,0xff2b6f64,MINT);
+        }else{
+            text(c,"Offline-Match · Zeit angehalten",200,y+70,15,MUTED,bold,Paint.Align.CENTER);
+            combatButton(c,40,y+100,320,48,"Weiterkämpfen",RESUME_BATTLE,0xff28776b,MINT);
+            combatButton(c,40,y+163,320,48,"Aufgeben",SURRENDER_BATTLE,0xff643f50,0xffdf8c99);
+        }
+    }
+    private void drawBattleResult(Canvas c){
+        combatHits.clear();fill(c,0,0,400,h,0xca071827);
+        boolean won=combat.winner==0,draw=combat.winner==2;int edge=won?GOLD:draw?MINT:0xffff9a99;
+        float y=h*.5f-180;panel(c,19,y,362,360,13,0xff173747,edge);
+        crown(c,200,y+40,28);
+        outlined(c,won?"SIEG!":draw?"UNENTSCHIEDEN":"NIEDERLAGE",200,y+93,32,edge,INK,3,heavy,Paint.Align.CENTER);
+        text(c,combat.reason,200,y+116,13,MUTED,bold,Paint.Align.CENTER);
+        panel(c,40,y+133,320,61,8,0xff102939,0xff638a93);
+        text(c,"DU",82,y+149,11,MINT,heavy,Paint.Align.CENTER);text(c,"KI",318,y+149,11,0xffffa99c,heavy,Paint.Align.CENTER);
+        text(c,combat.resultPlayer+" : "+combat.resultEnemy,200,y+177,33,WHITE,heavy,Paint.Align.CENTER);
+        if(battleResult!=null){
+            int delta=battleResult.actualDelta;String sign=delta>0?"+":"";
+            text(c,sign+delta+" Siegespunkte",200,y+221,22,delta>0?MINT:delta<0?RUBY:MUTED,heavy,Paint.Align.CENTER);
+            text(c,"Gesamt: "+profile.victoryPoints+" SP",200,y+246,13,WHITE,bold,Paint.Align.CENTER);
+            if(battleResult.gold>0||battleResult.rubies>0)text(c,"Stage-Belohnung: +"+battleResult.gold+" Gold · +"+battleResult.rubies+" Rubine",200,y+270,11,GOLD,bold,Paint.Align.CENTER);
+            else text(c,combat.deployedPlayer+" Karten eingesetzt",200,y+270,12,MUTED,bold,Paint.Align.CENTER);
+            combatButton(c,40,y+294,320,47,"Zurück zum Start",RETURN_BATTLE,0xff28776b,MINT);
+        }else{
+            text(c,"Ergebnis konnte nicht gespeichert werden.",200,y+231,13,RUBY,bold,Paint.Align.CENTER);
+            combatButton(c,40,y+294,320,47,"Erneut speichern",RETRY_BATTLE_SAVE,0xff28776b,MINT);
+        }
     }
     private void filterOption(Canvas c,int index,float x,float y,float w,float hh){
         boolean checked=(filters&(1<<index))!=0;

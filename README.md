@@ -61,3 +61,13 @@ Der CI-Test installiert die APK im API-35-Emulator, prüft die Moduswahl, Karten
 - Shop öffnet das Kistenarchiv: neun Kisten mit einzigartigen Loot-Identitäten pro Öffnung. Normale Kisten ohne Erwerbsquelle sind bis zur späteren Integration gesperrt; im Development zur Erprobung kostenlos. Liga/Clan bleiben gesperrt, bis deren Systeme existieren.
 - Gold/Rubine/Karten werden sofort gutgeschrieben; neue Karten werden mit Lv. 1 freigeschaltet. Kartenessenz sind die erhaltenen Exemplare. Andere Belohnungen sind im Beute-Inventar gespeichert (Champion-Karten, Marken, Splitter, Banner, Icons, Emotes). Champion-Kampfkarten und kosmetische Nutzung folgen später.
 - Öffnung speichert Ergebnis und 3-Stunden-Timer mit allen Belohnungen in derselben Transaktion. Nach Neustart wird ein noch nicht bestätigtes Ergebnis wieder angezeigt, nicht erneut gewürfelt.
+
+## 0.8.0 – Spielbarer Kampfmodus
+
+- Kämpfen startet ein lokales Echtzeit-Match gegen KI (kein Online-Matchmaking). Ausbildungs Lager und Waldlichtung haben eigene Spielfelder.
+- 3 Türme pro Team: zwei Wachtürme (2.200 LP), Hauptfestung (3.500 LP). Hauptfestungszerstörung beendet sofort als 3-Turm-Sieg. Türme greifen automatisch an.
+- 5 Minuten regulär; bei Gleichstand 3 Minuten Kampf-Boost mit 2× Kampfessenz-Regeneration. Nur bei Hauptfestungszerstörung endet der Boost vorzeitig. Bei erneutem Gleichstand stoppen Truppen und Zauber; alle noch stehenden Türme verlieren 120 LP/s. Der erste zerstörte Turm entscheidet; exakt gleichzeitige Zerstörung ist ein Unentschieden.
+- Eigene Karten und Kartenlevel, maximal 12 Kampfessenz, gespeicherte Deck-Durchschnittskosten. Bis zu fünf gleichzeitig verfügbare Karten, mindestens eine Reserve rotiert nach jeder Platzierung; mindestens 4 Deckkarten (Startdeck: 8). Karten antippen und Zielfeld antippen oder ziehen. Einheiten/Gebäude eigene Hälfte, Zauber beidseits. Fliegende Einheiten überqueren den Fluss frei; Bodeneinheiten nutzen Brücken.
+- KI benutzt ebenfalls Karten, Kosten, Lebenspunkte, Ziele, Regeneration und Kartenrotation. Schaden, Heilung, Trefferwahrscheinlichkeit und Einheitenanzahl aus Kartenwerten, Gebäudelaufzeit 40 s, Zauber gegen Türme mit 45 % Schaden (vorläufige Balance). 
+- Offline-Match pausiert beim Verlassen der App oder über Pause. Explizites Aufgeben zählt als 0:3. Nicht abgeschlossene Matches werden nach Prozessende nicht wiederhergestellt.
+- Ergebnis schreibt Siegespunkte und Stage-Belohnungen genau einmal in den entsprechenden normalen oder Development-Spielstand.
