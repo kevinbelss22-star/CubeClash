@@ -61,13 +61,13 @@ jobs:
         run: |
           set -euxo pipefail
           mkdir -p "$GITHUB_WORKSPACE/out"
-          godot --headless --path godot --export-debug Android "$GITHUB_WORKSPACE/out/CubeClash-0.9.0-debug.apk"
-          test -s out/CubeClash-0.9.0-debug.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose out/CubeClash-0.9.0-debug.apk
+          godot --headless --path godot --export-debug Android "$GITHUB_WORKSPACE/out/CubeClash-0.9.1-debug.apk"
+          test -s out/CubeClash-0.9.1-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose out/CubeClash-0.9.1-debug.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: CubeClash-0.9.0-Android
-          path: out/CubeClash-0.9.0-debug.apk
+          name: CubeClash-0.9.1-Android
+          path: out/CubeClash-0.9.1-debug.apk
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -81,16 +81,27 @@ jobs:
           target: google_apis
           profile: pixel_5
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          emulator-options: -no-window -gpu angle_indirect -noaudio -no-boot-anim
           script: |
-            adb install -r out/CubeClash-0.9.0-debug.apk
+            adb install -r out/CubeClash-0.9.1-debug.apk
             adb logcat -c
             adb shell monkey -p com.cubeclash.game -c android.intent.category.LAUNCHER 1
-            sleep 15
+            sleep 12
+            # Dismiss Android immersive-mode education overlay if present.
+            adb shell uiautomator dump /sdcard/cube-window.xml >/dev/null || true
+            adb pull /sdcard/cube-window.xml /tmp/cube-window.xml >/dev/null || true
+            python -c 'import re,subprocess,pathlib,xml.etree.ElementTree as ET;p=pathlib.Path("/tmp/cube-window.xml");x=next((n for n in ET.parse(p).iter("node") if n.get("text")=="Got it"),None) if p.exists() else None;b=list(map(int,re.findall(r"\d+",x.get("bounds","")))) if x is not None else [];subprocess.run(["adb","shell","input","tap",str((b[0]+b[2])//2),str((b[1]+b[3])//2)]) if len(b)==4 else None'
+            sleep 3
             adb shell pidof com.cubeclash.game
             adb logcat -d > /tmp/cube-android.log
             if grep -q 'FATAL EXCEPTION' /tmp/cube-android.log; then cat /tmp/cube-android.log; exit 1; fi
             adb exec-out screencap -p > out/startup.png
+            python -c 'import re,subprocess;w,h=map(int,re.findall(r"(\d+)x(\d+)",subprocess.check_output(["adb","shell","wm","size"],text=True))[-1]);s=min(w/480,h/900);subprocess.run(["adb","shell","input","tap",str(int((w-480*s)/2+240*s)),str(int((h-900*s)/2+684*s))],check=True)'
+            sleep 12
+            adb exec-out screencap -p > out/home.png
+            adb logcat -d > /tmp/cube-android.log
+            grep -q 'CUBE_MODE DEV' /tmp/cube-android.log
+            if grep -q 'SCRIPT ERROR' /tmp/cube-android.log; then cat /tmp/cube-android.log; exit 1; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -99,3 +110,4 @@ jobs:
             /tmp/cube-tests.txt
             /tmp/cube-android.log
             out/startup.png
+            out/home.png

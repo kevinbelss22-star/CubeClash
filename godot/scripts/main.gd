@@ -65,7 +65,7 @@ func label(t:String,sz=18,c:Color=LIGHT,center=false)->Label:
  if center:l.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
  return l
 func btn(t:String,action:Callable,accent=false,h=42)->Button:
- var b=Button.new();b.text=t;b.custom_minimum_size=Vector2(0,h);b.add_theme_font_size_override("font_size",17)
+ var b=Button.new();b.text=t;b.custom_minimum_size=Vector2(clampi(int(t.length()*7.8)+18,60,120),h);b.add_theme_font_size_override("font_size",17)
  b.add_theme_color_override("font_color",INK if accent else LIGHT);b.add_theme_color_override("font_hover_color",INK if accent else Color.WHITE)
  b.add_theme_stylebox_override("normal",style(GOLD if accent else Color("#214c59"),Color("#ffe6a1") if accent else Color("#648e94")))
  b.add_theme_stylebox_override("hover",style(GOLD.lightened(.1) if accent else Color("#316a72"),MINT))
@@ -96,10 +96,11 @@ func show_mode():
  battle=null;clear();page="mode";backdrop("loading_scene")
  var title=label("CUBE\nCLASH",58,GOLD,true);at(title,ui,Vector2(20,66),Vector2(440,170))
  var p=PanelContainer.new();p.add_theme_stylebox_override("panel",style(Color("#102e3ceF"),MINT));at(p,ui,Vector2(30,530),Vector2(420,285))
+ p.modulate.a=0.0;var tween=create_tween();tween.tween_property(p,"modulate:a",1.0,0.38)
  var v=box(p,12);v.add_child(label("DEINE FESTUNG. DEINE TAKTIK.",20,MINT,true))
  v.add_child(btn("START",func():select_mode(false),true,65))
  v.add_child(btn("DEVELOPMENT",func():select_mode(true),false,62))
- v.add_child(label("Separater Testspielstand · v0.9.0",15,Color("#b2ccca"),true))
+ v.add_child(label("Separater Testspielstand · v0.9.1",15,Color("#b2ccca"),true))
 func select_mode(dev:bool):
  account=A.new(dev);card_tab="deck";selected_slot=-1;show_page("home")
  if not account.data.pending.is_empty():show_page("loot")
@@ -349,7 +350,7 @@ func settings_page():
  ))
  if account.dev:p.add_child(btn("DEVELOPMENT-WERKZEUGE",func():show_page("dev"),true,58))
  p.add_child(btn("Zur Modusauswahl",func():account.save();show_mode()))
- v.add_child(label("Cube Clash v0.9.0 · Lokaler Spielstand · Ohne Echtgeld und Online-Server",15,MINT))
+ v.add_child(label("Cube Clash v0.9.1 · Lokaler Spielstand · Ohne Echtgeld und Online-Server",15,MINT))
 func if_music():
  if music_on:music.play()
  else:music.stop()
@@ -381,7 +382,7 @@ func start_battle(mode:String):
  if account.deck_ids().size()<4:toast("Mindestens 4 Karten im aktiven Deck nötig");return
  clear();page="battle";battle_mode=mode;battle=B.new(account.deck_ids(),account.data.cards,account.stage(),mode,account.dev and account.data.fast);battle_selected=-1;paused=false;settled=false;result_panel=null;backdrop()
  var hp=PanelContainer.new();hp.add_theme_stylebox_override("panel",style(Color("#0d283b"),MINT));at(hp,ui,Vector2(8,6),Vector2(464,85))
- var h=row(hp);var v=box(h,2);grow(v);battle_status=label("DUELL · KI",15,MINT,true);v.add_child(battle_status);clock=label("5:00",30,GOLD,true);v.add_child(clock);battle_score=label("0 : 0",27,LIGHT,true);h.add_child(battle_score);h.add_child(btn("Pause",func():toggle_pause(),false,48))
+ var h=row(hp);var v=box(h,2);grow(v);battle_status=label("DUELL · KI",15,MINT,true);v.add_child(battle_status);clock=label("5:00",30,GOLD,true);v.add_child(clock);battle_score=label("0 : 0",27,LIGHT,true);battle_score.custom_minimum_size.x=65;h.add_child(battle_score);h.add_child(btn("Pause",func():toggle_pause(),false,48))
  var arena_holder=VBoxContainer.new();at(arena_holder,ui,Vector2(8,96),Vector2(464,610));make_arena(arena_holder,610,battle,false)
  var controls=PanelContainer.new();controls.add_theme_stylebox_override("panel",style(Color("#102d40"),Color("#5c93a2")));at(controls,ui,Vector2(8,710),Vector2(464,185))
  var c=box(controls,5);energy_text=label("Kampfessenz",17,MINT,true);c.add_child(energy_text);energy_bar=ProgressBar.new();energy_bar.max_value=12;energy_bar.show_percentage=false;energy_bar.custom_minimum_size.y=13;energy_bar.add_theme_stylebox_override("fill",style(Color("#4bceb3"),Color("#9affdf"),4));c.add_child(energy_bar)
