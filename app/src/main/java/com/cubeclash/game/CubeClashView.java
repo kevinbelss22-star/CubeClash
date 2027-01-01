@@ -557,6 +557,19 @@ public final class CubeClashView extends View {
         c.restore();
     }
 
+    /** Wide hero uses a top-weighted crop on character portraits, preserving faces. */
+    private void drawHeroArt(Canvas c,int id,float x,float y,float w,float hh){
+        Bitmap image=cardArt[id];
+        if(image==null){drawArt(c,id,x,y,w,hh);return;}
+        CardCatalog.Card card=CardCatalog.ALL[id];
+        boolean character=!card.spell()&&!card.type.equals("Gebäude");
+        float s=Math.max(w/image.getWidth(),hh/image.getHeight());
+        float dw=image.getWidth()*s,dh=image.getHeight()*s;
+        float left=x+(w-dw)*.5f,top=y+(hh-dh)*(character?.035f:.5f);
+        c.save();c.clipRect(x,y,x+w,y+hh);color(0xffffffff);
+        c.drawBitmap(image,null,new RectF(left,top,left+dw,top+dh),p);c.restore();
+    }
+
     private void lock(Canvas c,float x,float y,float r,int ink){
         round(c,x-r*.7f,y-r*.05f,x+r*.7f,y+r*.8f,3,ink);
         Path path=new Path();path.moveTo(x-r*.43f,y-r*.05f);path.lineTo(x-r*.43f,y-r*.67f);
@@ -671,7 +684,7 @@ public final class CubeClashView extends View {
 
         // A wide, original voxel-art gallery with a crisp mineral frame.
         panel(c,24,heroTop,352,heroH,8,0xff0a242d,card.rarity.color);
-        drawArt(c,selectedCard,29,heroTop+5,342,heroH-10);
+        drawHeroArt(c,selectedCard,29,heroTop+5,342,heroH-10);
         gradientRect(c,29,heroBottom-67,371,heroBottom-5,0x00051420,0xf2081926);
         octagon(c,50,heroTop+27,15,0xff372553);octagon(c,50,heroTop+27,12,0xff9065d5);
         outlined(c,String.valueOf(card.cost),50,heroTop+32,17,WHITE,INK,1.8f,heavy,Paint.Align.CENTER);
@@ -731,9 +744,9 @@ public final class CubeClashView extends View {
             for(int i=0;i<stats.length;i++){
                 float xx=32+(i%2)*170,yy=bodyY+6+(i/2)*rowH;
                 round(c,xx,yy,xx+166,yy+rowH-3,4,i%4<2?0xffcadbd3:0xffd5e1dc);
-                float size=fitText(stats[i][0],154,10.5f,bold);
-                text(c,stats[i][0],xx+6,yy+Math.min(12,rowH*.37f),size,sub,bold,Paint.Align.LEFT);
-                text(c,stats[i][1],xx+6,yy+rowH-7,fitText(stats[i][1],154,14,heavy),dark,heavy,Paint.Align.LEFT);
+                float size=fitText(stats[i][0],154,Math.min(10.5f,rowH*.35f),bold);
+                text(c,stats[i][0],xx+6,yy+Math.min(12,rowH*.36f),size,sub,bold,Paint.Align.LEFT);
+                text(c,stats[i][1],xx+6,yy+rowH-5,fitText(stats[i][1],154,Math.min(14,rowH*.44f),heavy),dark,heavy,Paint.Align.LEFT);
             }
         }
         int slot=profile.deckSlot(selectedCard);
