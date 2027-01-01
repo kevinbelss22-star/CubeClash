@@ -176,6 +176,32 @@ center 200 154
 shot stage-restarted
 prefs cubeclash_development > smoke-results/stage-restarted.xml
 cmp smoke-results/stage-loss.xml smoke-results/stage-restarted.xml
+# Normal free chest: grant once, save timer and pending reward, and recover after restart.
+back
+center 200 92
+shot earth-available
+tap 49 "$((h-w*143/400))"
+shot earth-detail
+tap 200 "$((h-w*86/400))"
+sleep 2
+shot earth-reward
+prefs cubeclash_profile > smoke-results/earth-pending.xml
+grep -q 'name="earth_next"' smoke-results/earth-pending.xml
+grep -q 'name="pending_chest">EARTH;' smoke-results/earth-pending.xml
+adb shell am force-stop "$PACKAGE"
+adb shell am start -W -n "$PACKAGE/.MainActivity" | tee smoke-results/chest-restart.txt
+sleep 7
+center 200 92
+shot earth-recovered
+prefs cubeclash_profile > smoke-results/earth-recovered.xml
+cmp smoke-results/earth-pending.xml smoke-results/earth-recovered.xml
+back
+shot chest-catalog
+back
+shot earth-cooldown
+prefs cubeclash_profile > smoke-results/earth-claimed.xml
+grep -q 'name="earth_next"' smoke-results/earth-claimed.xml
+! grep -q 'name="pending_chest">EARTH;' smoke-results/earth-claimed.xml
 adb logcat -d -s AndroidRuntime:E CubeClash:E > smoke-results/crashes.txt
 adb logcat -d -s CubeClash:I > smoke-results/navigation.txt
 cat smoke-results/crashes.txt smoke-results/navigation.txt
@@ -198,4 +224,5 @@ grep -q 'Stage road opened: 0 points' smoke-results/navigation.txt
 grep -q 'Stage result: 3:0 delta 32 points 256' smoke-results/navigation.txt
 grep -q 'Stage unlocked: Waldlichtung' smoke-results/navigation.txt
 grep -q 'Stage result: 1:2 delta -28 points 228' smoke-results/navigation.txt
-echo "PASS: exact essence, stage ladder, rewards, unlock animation, loss scoring, persistence and isolated profiles."
+grep -q "Chest opened: EARTH rewards " smoke-results/navigation.txt
+echo "PASS: stage, deck, isolated profiles, free chest, cooldown and interrupted reward recovery."

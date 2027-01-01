@@ -38,21 +38,24 @@ jobs:
           for name in holzpfahl funken rekrut speer hammer bogen heiler golem segel drohnen puppe barrikade waldhueter mooswacht dornenwirbel waldturm; do
             test -s "app/src/main/res/drawable-nodpi/card_${name}.webp"
           done
-      - name: Test stage and deck-dependent essence models
+          test -s app/src/main/res/drawable-nodpi/chest_atlas.webp
+          for name in menu_music ui_click ui_swish chest_open chest_reward; do test -s "app/src/main/res/raw/${name}.ogg"; done
+      - name: Test stage, deck-dependent essence and chest models
         run: |
           mkdir -p /tmp/cube-essence-test
-          javac -d /tmp/cube-essence-test app/src/main/java/com/cubeclash/game/BattleEssence.java app/src/main/java/com/cubeclash/game/StageProgress.java .github/scripts/BattleEssenceTest.java .github/scripts/StageProgressTest.java
+          javac -d /tmp/cube-essence-test app/src/main/java/com/cubeclash/game/BattleEssence.java app/src/main/java/com/cubeclash/game/StageProgress.java .github/scripts/BattleEssenceTest.java .github/scripts/StageProgressTest.java app/src/main/java/com/cubeclash/game/ChestLoot.java .github/scripts/ChestLootTest.java
           java -cp /tmp/cube-essence-test com.cubeclash.game.BattleEssenceTest
           java -cp /tmp/cube-essence-test com.cubeclash.game.StageProgressTest
+          java -cp /tmp/cube-essence-test com.cubeclash.game.ChestLootTest
       - name: Build APK
         run: |
           gradle :app:assembleDebug --no-daemon
-          cp app/build/outputs/apk/debug/app-debug.apk CubeClash-0.6.0-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk CubeClash-0.7.0-debug.apk
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: CubeClash-Android-0.6.0
-          path: CubeClash-0.6.0-debug.apk
+          name: CubeClash-Android-0.7.0
+          path: CubeClash-0.7.0-debug.apk
           if-no-files-found: error
       - name: Enable KVM
         run: |
@@ -73,6 +76,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: CubeClash-UI-Test-0.6.0
+          name: CubeClash-UI-Test-0.7.0
           path: smoke-results/
           if-no-files-found: ignore

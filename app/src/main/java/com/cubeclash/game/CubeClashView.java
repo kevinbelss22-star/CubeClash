@@ -35,7 +35,16 @@ public final class CubeClashView extends View {
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Bitmap world;
     private final Bitmap splashArt;
-    private final Bitmap arenaArt, forestArt;
+    private final Bitmap arenaArt, forestArt, chestAtlas;
+    private GameAudio audio;
+    private final Random lootRandom=new java.security.SecureRandom();
+    private ChestLoot.Type selectedChest=ChestLoot.Type.EARTH;
+    private ChestLoot.Roll chestRoll;
+    private long chestStarted;
+    private boolean rewardSoundPlayed;
+    private int inventoryPage;
+    void setAudio(GameAudio audio){this.audio=audio;}
+    private void sound(int effect){if(audio!=null)audio.play(effect);}
     private PlayerProfile profile;
     private boolean modeChoice=BuildConfig.DEBUG;
     private final Bitmap[] cardArt = new Bitmap[CardCatalog.ALL.length];
@@ -53,13 +62,13 @@ public final class CubeClashView extends View {
     private boolean switching;
     private float downX, downY;
     private boolean touchCancelled;
-    private static final int NONE=0, UPGRADE=2, INFO=3, SLOTS=4, PICK_CARD=5, DEV_TOOLS=6, SETTINGS=7, FILTER=8, ESSENCE_PREVIEW=9, STAGE_ROAD=11, STAGE_TEST=12, STAGE_UNLOCK=13;
+    private static final int NONE=0, UPGRADE=2, INFO=3, SLOTS=4, PICK_CARD=5, DEV_TOOLS=6, SETTINGS=7, FILTER=8, ESSENCE_PREVIEW=9, STAGE_ROAD=11, STAGE_TEST=12, STAGE_UNLOCK=13, CHEST_CATALOG=14, CHEST_DETAIL=15, CHEST_REVEAL=16, CHEST_INVENTORY=17, AUDIO_SETTINGS=18;
     private static final int CLOSE=10, OPEN_UPGRADE=11, CONFIRM=13, TAB_GENERAL=14, TAB_STATS=15,
         DECK_ACTION=16, START_NORMAL=17, START_DEV=18, MODE_SWITCH=19,
         GOLD_SMALL=20, GOLD_LARGE=21, RUBY_SMALL=22, RUBY_LARGE=23,
         EMPTY_SLOT=100, ADD_SLOT=200, PICK_ID=300,
         DECK_SELECT=400, SHOW_DECKS=405, SHOW_COLLECTION=406, OPEN_FILTER=407,
-        OPEN_DEV=408, CLEAR_FILTER=409, PREVIEW=410, FILTER_TOGGLE=500, TEST_CARD=600, OPEN_STAGE_TEST=700, MY_TOWERS=710, THEIR_TOWERS=720, APPLY_MATCH=730;
+        OPEN_DEV=408, CLEAR_FILTER=409, PREVIEW=410, FILTER_TOGGLE=500, TEST_CARD=600, OPEN_STAGE_TEST=700, MY_TOWERS=710, THEIR_TOWERS=720, APPLY_MATCH=730, OPEN_AUDIO=740, TOGGLE_MUSIC=741, TOGGLE_EFFECTS=742, CHEST_TYPE=800, CHEST_OPEN=810, CHEST_ALL=811, CHEST_DONE=812, CHEST_BAG=813, BAG_PREV=814, BAG_NEXT=815;
     private int selectedSlot=-1;
     private boolean collection=false;
     private int filters=0;
@@ -103,6 +112,7 @@ public final class CubeClashView extends View {
         splashArt = BitmapFactory.decodeResource(getResources(), R.drawable.loading_scene, options);
         arenaArt = BitmapFactory.decodeResource(getResources(), R.drawable.training_arena, options);
         forestArt = BitmapFactory.decodeResource(getResources(), R.drawable.forest_arena, options);
+        chestAtlas = BitmapFactory.decodeResource(getResources(), R.drawable.chest_atlas, options);
         for(int i=0;i<cardArt.length;i++)cardArt[i]=BitmapFactory.decodeResource(getResources(),CardCatalog.ALL[i].art,options);
         Random random = new Random(217);
         for (float[] s : sparks) {
@@ -150,7 +160,7 @@ public final class CubeClashView extends View {
         float progress = Math.min(1f, (SystemClock.uptimeMillis() - started) / (float) LOAD_MS);
         if (loading && progress >= 1f) {
             loading = false;
-            if(!modeChoice){announcePage();if(profile.pendingStageCelebration)showStageUnlock();}
+            if(!modeChoice){announcePage();if(profile.pendingStageCelebration)showStageUnlock();else restoreChest();}
         }
         canvas.save();
         canvas.scale(scale, scale);
@@ -164,7 +174,7 @@ public final class CubeClashView extends View {
         canvas.restore();
         // 24 fps for ambient animation; transitions/loading use frame callbacks.
         if (isShown() && getWindowVisibility() == View.VISIBLE) {
-            if (loading || switching || modeChoice) postInvalidateOnAnimation();
+            if (loading || switching || modeChoice || (overlay==CHEST_REVEAL&&SystemClock.uptimeMillis()-chestStarted<1500)) postInvalidateOnAnimation();
             else postInvalidateDelayed(page == HOME ? 42 : 100);
         }
     }
@@ -220,12 +230,16 @@ public final class CubeClashView extends View {
                 }
                 if(tap&&y>=navY()-3){
                     int tab=Math.max(0,Math.min(4,(int)(x/80)));
-                    if(tab==0)selectPage(HOME);else if(tab==1)selectPage(CARDS);
+                    if(tab==0)selectPage(HOME);else if(tab==1)selectPage(CARDS);else if(tab==3)openChestCatalog();
                     performClick();return true;
                 }
                 if(tap&&page==HOME&&x>=321&&x<=371&&y>=headerY()+87&&y<=headerY()+132){
-                    overlay=SETTINGS;notice="";modalHits.clear();invalidate();return true;
+                    overlay=SETTINGS;notice="";modalHits.clear();invalidate();performClick();return true;
                 }
+                if(tap&&page==HOME&&x>=8&&x<=91&&y>=navY()-98&&y<=navY()-16){
+                    selectedChest=ChestLoot.Type.EARTH;overlay=CHEST_DETAIL;modalHits.clear();notice="";invalidate();performClick();return true;
+                }
+                if(tap&&page==HOME&&x>=96&&x<=304&&y>=navY()-89&&y<=navY()-22){performClick();return true;}
                 if(tap&&page==HOME&&x>=47&&x<=353&&y>=navY()-168&&y<=navY()-103){
                     openStageRoad();performClick();return true;
                 }
@@ -253,6 +267,9 @@ public final class CubeClashView extends View {
     boolean handleBack(){
         if(loading||modeChoice)return false;
         if(overlay!=NONE){
+            if(overlay==CHEST_REVEAL){finishChest();return true;}
+            if(overlay==CHEST_DETAIL||overlay==CHEST_INVENTORY){overlay=CHEST_CATALOG;modalHits.clear();invalidate();return true;}
+            if(overlay==AUDIO_SETTINGS){overlay=SETTINGS;modalHits.clear();invalidate();return true;}
             if(overlay==STAGE_UNLOCK){profile.acknowledgeStage();openStageRoad();return true;}
             if(overlay==UPGRADE||overlay==SLOTS)overlay=INFO;else if(overlay==DEV_TOOLS)overlay=SETTINGS;
             else if(overlay==STAGE_TEST)overlay=DEV_TOOLS;else overlay=NONE;
@@ -276,7 +293,7 @@ public final class CubeClashView extends View {
         cardsScroll=0;collection=false;filters=0;preview=null;page=HOME;previousPage=HOME;switching=false;notice="";
         Log.i("CubeClash","Mode: "+(profile.development?"DEVELOPMENT":"START"));
         announcePage();modalHits.clear();
-        if(profile.pendingStageCelebration)showStageUnlock();
+        if(profile.pendingStageCelebration)showStageUnlock();else restoreChest();
         invalidate();
     }
 
@@ -298,6 +315,20 @@ public final class CubeClashView extends View {
         if(overlay==SETTINGS){
             if(action==OPEN_DEV&&BuildConfig.DEBUG&&profile.development){overlay=DEV_TOOLS;Log.i("CubeClash","Development settings opened");}
             else if(action==MODE_SWITCH)goToModeChoice();
+            else if(action==OPEN_AUDIO)overlay=AUDIO_SETTINGS;
+        }else if(overlay==AUDIO_SETTINGS){
+            if(audio!=null){if(action==TOGGLE_MUSIC)audio.toggleMusic();else if(action==TOGGLE_EFFECTS)audio.toggleEffects();}
+        }else if(overlay==CHEST_CATALOG){
+            if(action>=CHEST_TYPE&&action<CHEST_TYPE+ChestLoot.Type.values().length){selectedChest=ChestLoot.Type.values()[action-CHEST_TYPE];overlay=CHEST_DETAIL;notice="";}
+            else if(action==CHEST_BAG){inventoryPage=0;overlay=CHEST_INVENTORY;}
+        }else if(overlay==CHEST_DETAIL){
+            if(action==CHEST_ALL)openChestCatalog();
+            else if(action==CHEST_OPEN)beginChest();
+        }else if(overlay==CHEST_REVEAL){
+            if(action==CHEST_DONE)finishChest();
+        }else if(overlay==CHEST_INVENTORY){
+            if(action==BAG_PREV)inventoryPage=Math.max(0,inventoryPage-1);
+            else if(action==BAG_NEXT)inventoryPage++;
         }else if(overlay==FILTER){
             if(action==CLEAR_FILTER)filters=0;
             else if(action>=FILTER_TOGGLE&&action<FILTER_TOGGLE+filterLabels.length)filters^=1<<(action-FILTER_TOGGLE);
@@ -372,6 +403,7 @@ public final class CubeClashView extends View {
 
     @Override public boolean performClick() {
         super.performClick();
+        sound(0);
         return true;
     }
 
@@ -381,6 +413,7 @@ public final class CubeClashView extends View {
         page = target;
         switchStarted = SystemClock.uptimeMillis();
         switching = true;
+        sound(1);
         announcePage();
         invalidate();
     }
@@ -426,6 +459,11 @@ public final class CubeClashView extends View {
         nav(c,nav);
         if(overlay==DEV_TOOLS)drawDevTools(c);
         else if(overlay==SETTINGS)drawSettings(c);
+        else if(overlay==AUDIO_SETTINGS)drawAudioSettings(c);
+        else if(overlay==CHEST_CATALOG)drawChestCatalog(c);
+        else if(overlay==CHEST_DETAIL)drawChestDetail(c);
+        else if(overlay==CHEST_REVEAL)drawChestReveal(c);
+        else if(overlay==CHEST_INVENTORY)drawChestInventory(c);
         else if(overlay==FILTER)drawFilters(c);
         else if(overlay==ESSENCE_PREVIEW)drawEssencePreview(c);
         else if(overlay==STAGE_ROAD)drawStageRoad(c);
@@ -446,6 +484,7 @@ public final class CubeClashView extends View {
         drawArenaModel(c,y+156,plaqueY,time);
         arena(c,plaqueY);
         battle(c,battleY,time);
+        drawEarthShortcut(c,battleY,time);
         if(BuildConfig.DEBUG&&profile.development){
             panel(c,15,y+157,116,22,5,0xff3e2e54,0xffdd9aff);
             text(c,"DEVELOPMENT",73,y+172,11,0xfff0d7ff,heavy,Paint.Align.CENTER);
@@ -750,7 +789,7 @@ public final class CubeClashView extends View {
     private void drawSettings(Canvas c){
         modalHits.clear();fill(c,0,0,WIDTH,h,0xc006102b);
         float height=profile.development&&BuildConfig.DEBUG?240:185,y=h*.5f-height/2;
-        panel(c,18,y,364,height,12,0xff193642,0xff74c6b8);
+        panel(c,18,y,364,height+62,12,0xff193642,0xff74c6b8);
         text(c,"EINSTELLUNGEN",34,y+30,21,WHITE,heavy,Paint.Align.LEFT);
         closeButton(c,340,y+8);
         text(c,profile.development?"Test-Spielstand":"Normaler Spielstand",34,y+57,13,MUTED,bold,Paint.Align.LEFT);
@@ -761,6 +800,163 @@ public final class CubeClashView extends View {
         }else if(BuildConfig.DEBUG){
             actionButton(c,34,y+87,332,48,"Modus wechseln",MODE_SWITCH,true,0xff3f536b,0xffc7d9f3);
         }
+        actionButton(c,34,y+height-26,332,48,"Musik & Sounds",OPEN_AUDIO,true,0xff285e5a,MINT);
+    }
+    private void openChestCatalog(){
+        if(profile.pendingChest()!=null){restoreChest();return;}
+        overlay=CHEST_CATALOG;modalHits.clear();notice="";invalidate();
+    }
+    private void restoreChest(){
+        ChestLoot.Roll pending=profile.pendingChest();
+        if(pending!=null){chestRoll=pending;selectedChest=pending.type;overlay=CHEST_REVEAL;chestStarted=SystemClock.uptimeMillis()-1500;rewardSoundPlayed=true;modalHits.clear();}
+    }
+    private void beginChest(){
+        if(profile.pendingChest()!=null){restoreChest();return;}
+        ChestLoot.Roll result=profile.openChest(selectedChest,System.currentTimeMillis(),lootRandom);
+        if(result==null){notice="Kiste momentan nicht verfügbar.";return;}
+        chestRoll=result;chestStarted=SystemClock.uptimeMillis();rewardSoundPlayed=false;overlay=CHEST_REVEAL;notice="";sound(2);
+        Log.i("CubeClash","Chest opened: "+result.type.name()+" rewards "+result.items.size());
+        announcePage();
+    }
+    private void finishChest(){
+        if(chestRoll==null||SystemClock.uptimeMillis()-chestStarted<1100)return;
+        if(!profile.acknowledgeChest())return;
+        overlay=CHEST_CATALOG;chestRoll=null;modalHits.clear();notice="";invalidate();
+    }
+    private String earthTimer(){
+        long remaining=ChestLoot.remaining(System.currentTimeMillis(),profile.earthNext());
+        long seconds=(remaining+999)/1000;
+        return seconds==0?"GRATIS":String.format(Locale.GERMANY,"%02d:%02d:%02d",seconds/3600,(seconds/60)%60,seconds%60);
+    }
+    private String chestStatus(ChestLoot.Type type){
+        if(type==ChestLoot.Type.EARTH)return earthTimer();
+        if(type==ChestLoot.Type.LEAGUE)return "Ab Liga-Stages";
+        if(type==ChestLoot.Type.CLAN)return "Nur für Clans";
+        return profile.development?"Dev-Test":"Noch gesperrt";
+    }
+    private void chestArt(Canvas c,ChestLoot.Type type,float x,float y,float w,float hh){
+        if(chestAtlas==null){isoCube(c,x+w/2,y+hh/2,Math.min(w,hh)*.32f,type.color,0xff755637,0xff463d39);return;}
+        int u=chestAtlas.getWidth()/3,v=chestAtlas.getHeight()/3,col=type.ordinal()%3,row=type.ordinal()/3;
+        float size=Math.min(w,hh);color(WHITE);
+        c.drawBitmap(chestAtlas,new Rect(col*u,row*v,(col+1)*u,(row+1)*v),new RectF(x+(w-size)/2,y+(hh-size)/2,x+(w+size)/2,y+(hh+size)/2),p);
+    }
+    private void drawEarthShortcut(Canvas c,float y,float time){
+        boolean ready=profile.chestAvailable(ChestLoot.Type.EARTH,System.currentTimeMillis());
+        panel(c,9,y-8,80,78,8,0xf0223f4d,ready?MINT:0xff9cc0cb);
+        chestArt(c,ChestLoot.Type.EARTH,16,y-18,66,61);
+        text(c,"ERDE",49,y+43,11,WHITE,heavy,Paint.Align.CENTER);
+        text(c,earthTimer(),49,y+60,11,ready?MINT:MUTED,heavy,Paint.Align.CENTER);
+        if(ready){float pulse=(float)(.6+.4*Math.sin(time*3));circle(c,79,y-2,4+1.5f*pulse,MINT);}
+    }
+    private float chestFrame(Canvas c,String title,String subtitle){
+        modalHits.clear();fill(c,0,0,WIDTH,h,0xdd07172a);
+        float y=modalY(),bottom=modalBottom();
+        panel(c,12,y,376,bottom-y,13,0xf0183443,0xff80bcb8);
+        text(c,title,27,y+30,22,GOLD,heavy,Paint.Align.LEFT);
+        closeButton(c,345,y+10);
+        if(!subtitle.isEmpty())text(c,subtitle,28,y+53,12,MUTED,bold,Paint.Align.LEFT);
+        return y;
+    }
+    private void drawChestCatalog(Canvas c){
+        float y=chestFrame(c,"KISTEN",profile.development?"Development · Testkisten ohne Kosten":"Kostenlose Erde-Kiste alle 3 Stunden");
+        float bottom=modalBottom();float top=y+69;float tileH=Math.min(168,(bottom-top-65-16)/3);
+        for(ChestLoot.Type type:ChestLoot.Type.values()){
+            int i=type.ordinal();float x=24+(i%3)*119,ty=top+(i/3)*(tileH+6);
+            boolean ready=profile.chestAvailable(type,System.currentTimeMillis());
+            panel(c,x,ty,114,tileH,8,0xff203d4d,ready?type.color:0xff637c88);
+            chestArt(c,type,x+6,ty+3,102,Math.max(30,tileH-49));
+            boundedText(c,type.title,x+4,ty+tileH-47,x+110,ty+tileH-29,13,WHITE,heavy,Paint.Align.CENTER);
+            text(c,type.min==type.max?"1 Belohnung":type.min+"–"+type.max+" Beute",x+57,ty+tileH-16,10,type.color,bold,Paint.Align.CENTER);
+            text(c,chestStatus(type),x+57,ty+tileH-4,9,ready?MINT:MUTED,bold,Paint.Align.CENTER);
+            modalHits.add(new Hit(x,ty,x+114,ty+tileH,CHEST_TYPE+i));
+        }
+        actionButton(c,26,bottom-51,348,39,"Beute-Inventar",CHEST_BAG,true,0xff305c60,MINT);
+    }
+    private void drawChestDetail(Canvas c){
+        ChestLoot.Type t=selectedChest;float y=chestFrame(c,"KISTENARCHIV",t==ChestLoot.Type.EARTH?"Alle 3 Stunden kostenlos":"Ausbildungslager · Beutetabelle");
+        float bottom=modalBottom(),artH=Math.min(262,(bottom-y)*.40f);
+        chestArt(c,t,54,y+65,292,artH);
+        float nameY=y+70+artH;
+        text(c,t.title,200,nameY+24,25,t.color,heavy,Paint.Align.CENTER);
+        text(c,t.range(),200,nameY+45,15,WHITE,bold,Paint.Align.CENTER);
+        float boxY=nameY+58;float boxH=Math.max(68,Math.min(118,bottom-boxY-125));
+        panel(c,29,boxY,342,boxH,8,0xff224650,t.color);
+        text(c,"MÖGLICHE BEUTE",200,boxY+22,13,t.color,heavy,Paint.Align.CENTER);
+        wrap(c,t.contents(),200,boxY+42,313,14,WHITE,bold,Paint.Align.CENTER,4,17);
+        boolean ready=profile.chestAvailable(t,System.currentTimeMillis());
+        String desc=t==ChestLoot.Type.EARTH?(ready?"Deine Kiste ist bereit!":"Nächste Kiste in "+earthTimer()):
+                t==ChestLoot.Type.LEAGUE?"Liga-Stages noch nicht verfügbar":t==ChestLoot.Type.CLAN?"Clan-System noch nicht verfügbar":ready?"Nur im Development · kostenlos testen":"Erwerbsquelle folgt in einem späteren Update";
+        boundedText(c,notice.isEmpty()?desc:notice,30,bottom-116,370,bottom-91,13,ready?MINT:MUTED,bold,Paint.Align.CENTER);
+        actionButton(c,29,bottom-88,342,43,ready?"Kiste öffnen":t==ChestLoot.Type.EARTH?earthTimer():"Gesperrt",CHEST_OPEN,ready,0xff28776b,MINT);
+        actionButton(c,29,bottom-38,342,29,"Alle Kisten",CHEST_ALL,true,0xff354b61,0xff9fb7ce);
+    }
+    private void lootIcon(Canvas c,ChestLoot.Item item,float x,float y,float r){
+        switch(item.kind){
+            case GOLD:coin(c,x,y,r);break;case RUBIES:ruby(c,x,y,r);break;
+            case CARD:drawArt(c,item.id,x-r,y-r,r*2,r*2);break;
+            case BANNER:banner(c,x,y,r);break;case ICON:shieldIcon(c,x,y,r,0xff81e6ca);break;
+            case CHAMPION:crown(c,x,y,r);break;
+            case CHAMPION_TOKEN:case TOKEN:octagon(c,x,y,r,0xffdfbd6b);isoCube(c,x,y,r*.58f,0xffffefb2,0xffb18a3d,0xff75562d);break;
+            case EMOTE:circle(c,x,y,r,0xffffd66b);circle(c,x-r*.28f,y-r*.18f,r*.1f,INK);circle(c,x+r*.28f,y-r*.18f,r*.1f,INK);line(c,x-r*.28f,y+r*.25f,x+r*.28f,y+r*.25f,2,INK);break;
+            default:isoCube(c,x,y,r, item.kind==ChestLoot.Kind.MUTATION?0xffccfa77:0xff94d8ff,0xff449d8f,0xff356078);
+        }
+    }
+    private String lootName(ChestLoot.Item item){return item.kind==ChestLoot.Kind.CARD?CardCatalog.ALL[item.id].name:item.name();}
+    private void drawChestReveal(Canvas c){
+        if(chestRoll==null){openChestCatalog();return;}
+        long age=SystemClock.uptimeMillis()-chestStarted;
+        float y=chestFrame(c,"BEUTE",chestRoll.type.title);
+        // No dismiss during opening; the transaction has already safely persisted.
+        modalHits.clear();
+        float bottom=modalBottom();
+        if(age<1100){
+            float cx=200,cy=(y+bottom)/2;float shake=(float)Math.sin(age*.055)*Math.max(0,12*(1-age/1200f));
+            for(int i=0;i<12;i++){float a=(float)(i*Math.PI/6+age*.001);line(c,cx,cy,cx+(float)Math.cos(a)*170,cy+(float)Math.sin(a)*170,4,0x3370f5d0);}
+            chestArt(c,chestRoll.type,55+shake,cy-145,290,290);
+            text(c,"Kiste öffnet sich …",200,cy+166,19,GOLD,heavy,Paint.Align.CENTER);
+            return;
+        }
+        if(!rewardSoundPlayed){rewardSoundPlayed=true;sound(3);}
+        int n=chestRoll.items.size(),rows=(n+2)/3;
+        float top=y+83;float tileH=Math.min(116,(bottom-top-68-(rows-1)*6)/rows);
+        text(c,n+" verschiedene Belohnungen erhalten",200,y+74,13,MINT,bold,Paint.Align.CENTER);
+        for(int i=0;i<n;i++){
+            ChestLoot.Item item=chestRoll.items.get(i);float x=25+(i%3)*118,ty=top+(i/3)*(tileH+6);
+            panel(c,x,ty,112,tileH,7,0xff234958,chestRoll.type.color);
+            float r=Math.min(21,Math.max(11,(tileH-43)*.45f));
+            lootIcon(c,item,x+56,ty+(tileH-42)/2,r);
+            text(c,"+"+pointsText(item.amount),x+56,ty+tileH-32,15,GOLD,heavy,Paint.Align.CENTER);
+            boundedText(c,lootName(item),x+4,ty+tileH-30,x+108,ty+tileH-5,11,WHITE,bold,Paint.Align.CENTER);
+        }
+        actionButton(c,29,bottom-53,342,40,"Einsammeln",CHEST_DONE,true,0xff28776b,MINT);
+    }
+    private void drawChestInventory(Canvas c){
+        float y=chestFrame(c,"BEUTE-INVENTAR","Kosmetik, Splitter, Marken und Champions");
+        ArrayList<ChestLoot.Item> owned=new ArrayList<>();for(ChestLoot.Item item:ChestLoot.collectibles())if(profile.lootCount(item)>0)owned.add(item);
+        float bottom=modalBottom(),top=y+70;int pageSize=Math.max(1,(int)((bottom-top-62)/57));
+        int pages=Math.max(1,(owned.size()+pageSize-1)/pageSize);inventoryPage=Math.min(inventoryPage,pages-1);
+        if(owned.isEmpty()){
+            boundedText(c,"Noch keine Sammlerstücke. Gold, Rubine und Karten erscheinen direkt in deinem Spielstand.",35,top+45,365,bottom-85,17,MUTED,bold,Paint.Align.CENTER);
+        }
+        for(int i=inventoryPage*pageSize;i<Math.min(owned.size(),(inventoryPage+1)*pageSize);i++){
+            ChestLoot.Item item=owned.get(i);float ty=top+(i-inventoryPage*pageSize)*57;
+            panel(c,27,ty,346,52,7,0xff244652,0xff638e93);lootIcon(c,item,53,ty+26,17);
+            boundedText(c,item.name(),82,ty+5,302,ty+27,15,WHITE,heavy,Paint.Align.LEFT);
+            text(c,item.category(),83,ty+43,11,MUTED,bold,Paint.Align.LEFT);
+            text(c,"×"+pointsText(profile.lootCount(item)),353,ty+32,15,GOLD,heavy,Paint.Align.RIGHT);
+        }
+        actionButton(c,29,bottom-48,84,36,"‹",BAG_PREV,inventoryPage>0,0xff345766,MINT);
+        text(c,(inventoryPage+1)+" / "+pages,200,bottom-25,14,MUTED,bold,Paint.Align.CENTER);
+        actionButton(c,287,bottom-48,84,36,"›",BAG_NEXT,inventoryPage+1<pages,0xff345766,MINT);
+    }
+    private void drawAudioSettings(Canvas c){
+        modalHits.clear();fill(c,0,0,WIDTH,h,0xc006102b);
+        float y=h*.5f-130;panel(c,18,y,364,260,12,0xff193642,0xff74c6b8);
+        text(c,"MUSIK & SOUNDS",34,y+33,21,WHITE,heavy,Paint.Align.LEFT);closeButton(c,340,y+8);
+        boolean music=audio!=null&&audio.musicOn(),fx=audio!=null&&audio.effectsOn();
+        modeButton(c,34,y+62,332,64,"Hintergrundmusik · "+(music?"AN":"AUS"),"Eigenes Fantasy-Menu-Theme",TOGGLE_MUSIC,music?0xff28665c:0xff3d4b61,music?MINT:MUTED);
+        modeButton(c,34,y+137,332,64,"Soundeffekte · "+(fx?"AN":"AUS"),"Klicks, Wechsel und Kisten",TOGGLE_EFFECTS,fx?0xff28665c:0xff3d4b61,fx?MINT:MUTED);
+        text(c,"Audio pausiert beim Verlassen der App.",200,y+235,12,MUTED,bold,Paint.Align.CENTER);
     }
     private void filterOption(Canvas c,int index,float x,float y,float w,float hh){
         boolean checked=(filters&(1<<index))!=0;

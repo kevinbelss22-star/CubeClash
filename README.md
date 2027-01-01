@@ -54,3 +54,10 @@ Eigenständiges natives Android-Spiel im farbenfrohen Voxel-Fantasy-Stil.
 GitHub Actions kompiliert den Java-Quellcode mit Gradle 8.9 und SDK 35. Die Originalgrafiken befinden sich als WebP in den Android-Ressourcen. Alle Bilder sind offline verfügbar; keine Internetberechtigung.
 
 Der CI-Test installiert die APK im API-35-Emulator, prüft die Moduswahl, Karten-Info und Werteblatt, Deckwechsel, Filter, Kampfessenz-Testvorschau, getrennte Testwährungen und lokale Speicherung nach einem Prozessneustart. APK und Testaufnahmen werden als separate Artefakte bereitgestellt. Kompatibilitäts- und Startdiagnose aus 0.1.1 bleiben erhalten.
+
+## 0.7.0 – Kisten und Audio
+- Original erzeugte Instrumentalmusik und UI-Sounds, vollständig offline im APK. Musik und Effekte getrennt unter Einstellungen umschaltbar.
+- Erde-Kiste links neben Kämpfen: sofort kostenlos, dann 3 Stunden individuelle Abklingzeit ohne Ansammeln. Beute: Gold und 1–2 unterschiedliche, nach Stage erhältliche Karten.
+- Shop öffnet das Kistenarchiv: neun Kisten mit einzigartigen Loot-Identitäten pro Öffnung. Normale Kisten ohne Erwerbsquelle sind bis zur späteren Integration gesperrt; im Development zur Erprobung kostenlos. Liga/Clan bleiben gesperrt, bis deren Systeme existieren.
+- Gold/Rubine/Karten werden sofort gutgeschrieben; neue Karten werden mit Lv. 1 freigeschaltet. Kartenessenz sind die erhaltenen Exemplare. Andere Belohnungen sind im Beute-Inventar gespeichert (Champion-Karten, Marken, Splitter, Banner, Icons, Emotes). Champion-Kampfkarten und kosmetische Nutzung folgen später.
+- Öffnung speichert Ergebnis und 3-Stunden-Timer mit allen Belohnungen in derselben Transaktion. Nach Neustart wird ein noch nicht bestätigtes Ergebnis wieder angezeigt, nicht erneut gewürfelt.

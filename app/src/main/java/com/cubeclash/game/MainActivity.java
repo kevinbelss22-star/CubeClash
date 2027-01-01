@@ -29,6 +29,8 @@ public final class MainActivity extends Activity {
     private static boolean handlerInstalled;
     private CubeClashView gameView;
     private boolean showingError;
+    private GameAudio audio;
+    private boolean active;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -50,6 +52,9 @@ public final class MainActivity extends Activity {
         showingError = false;
         try {
             gameView = new CubeClashView(this);
+            if(audio==null)audio=new GameAudio(this);
+            gameView.setAudio(audio);
+            if(active)audio.resume();
             setContentView(gameView);
             // The window and its decor are attached before requesting immersive mode.
             gameView.post(this::hideSystemBarsSafely);
@@ -58,6 +63,9 @@ public final class MainActivity extends Activity {
         }
     }
 
+    @Override protected void onResume(){super.onResume();active=true;if(audio!=null&&!showingError)audio.resume();}
+    @Override protected void onPause(){active=false;if(audio!=null)audio.pause();super.onPause();}
+    @Override protected void onDestroy(){if(audio!=null){audio.release();audio=null;}super.onDestroy();}
     @Override public void onBackPressed() {
         if(gameView!=null && gameView.handleBack()) return;
         super.onBackPressed();
@@ -100,6 +108,7 @@ public final class MainActivity extends Activity {
 
     private void showError(String report) {
         showingError = true;
+        if(audio!=null)audio.pause();
         gameView = null;
         final float density = getResources().getDisplayMetrics().density;
         int pad = Math.round(24 * density);
@@ -116,7 +125,7 @@ public final class MainActivity extends Activity {
         body.addView(title);
         TextView message = new TextView(this);
         message.setText("Es ist ein Fehler aufgetreten. Schicke bitte einen Screenshot dieser Diagnose an den Entwickler. Es wurden keine Daten übertragen.\n\n"
-                + "Android " + Build.VERSION.SDK_INT + " · Cube Clash 0.6.0\n\n" + report);
+                + "Android " + Build.VERSION.SDK_INT + " · Cube Clash 0.7.0\n\n" + report);
         message.setTextIsSelectable(true);
         message.setTextSize(14);
         message.setTextColor(0xfff8fbee);

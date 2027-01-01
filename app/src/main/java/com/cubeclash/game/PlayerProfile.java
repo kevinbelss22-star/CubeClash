@@ -62,6 +62,39 @@ final class PlayerProfile {
                 .putInt("rewarded_milestones",rewardedMilestones).putInt("stage_celebration",pendingStageCelebration?1:0);
         initial.commit();
     }
+    long earthNext(){return preferences.getLong("earth_next",0L);}
+    ChestLoot.Roll pendingChest(){return ChestLoot.Roll.decode(preferences.getString("pending_chest",""));}
+    boolean chestAvailable(ChestLoot.Type type,long now){
+        // No league stages or clan memberships exist yet. Never bypass these gates in normal or dev.
+        return type.accessible(development,false,false,now,earthNext());
+    }
+    int lootCount(ChestLoot.Item item){return Math.max(0,preferences.getInt("loot_"+item.key(),0));}
+    private static int cappedAdd(int a,int b){return (int)Math.min(MAX_CURRENCY,(long)a+b);}
+    synchronized ChestLoot.Roll openChest(ChestLoot.Type type,long now,java.util.Random random){
+        if(pendingChest()!=null||!chestAvailable(type,now))return null;
+        int n=0;for(int i=0;i<levels.length;i++)if(cardAvailable(i))n++;
+        int[] eligible=new int[n];n=0;for(int i=0;i<levels.length;i++)if(cardAvailable(i))eligible[n++]=i;
+        ChestLoot.Roll roll=ChestLoot.roll(type,eligible,random);
+        int nextGold=gold,nextRubies=rubies;int[] nextLevels=levels.clone(),nextEssence=essence.clone();
+        SharedPreferences.Editor edit=preferences.edit();
+        for(ChestLoot.Item item:roll.items){
+            switch(item.kind){
+                case GOLD:nextGold=cappedAdd(nextGold,item.amount);break;
+                case RUBIES:nextRubies=cappedAdd(nextRubies,item.amount);break;
+                case CARD:
+                    int i=item.id;nextLevels[i]=Math.max(1,nextLevels[i]);
+                    nextEssence[i]=cappedAdd(nextEssence[i],item.amount);
+                    edit.putInt("level_"+CardCatalog.ALL[i].id,nextLevels[i]).putInt("essence_"+CardCatalog.ALL[i].id,nextEssence[i]);break;
+                default:edit.putInt("loot_"+item.key(),cappedAdd(lootCount(item),item.amount));
+            }
+        }
+        edit.putInt("gold",nextGold).putInt("rubies",nextRubies).putString("pending_chest",roll.encode());
+        if(type==ChestLoot.Type.EARTH)edit.putLong("earth_next",now+ChestLoot.EARTH_COOLDOWN);
+        if(!edit.commit())return null;
+        gold=nextGold;rubies=nextRubies;System.arraycopy(nextLevels,0,levels,0,levels.length);System.arraycopy(nextEssence,0,essence,0,essence.length);
+        return roll;
+    }
+    boolean acknowledgeChest(){return preferences.edit().putString("pending_chest","").commit();}
     boolean owned(int id){return id>=0&&id<levels.length&&levels[id]>0;}
     int ownedCount(){int n=0;for(int l:levels)if(l>0)n++;return n;}
     private String deckKey(int d,int slot){return d==0?"deck_"+slot:"deck_"+d+"_slot_"+slot;}
