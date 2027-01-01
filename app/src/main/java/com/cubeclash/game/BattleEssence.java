@@ -11,10 +11,9 @@ final class BattleEssence {
     /** Average of the costs of every occupied deck slot; 0 means no cards. */
     static long stepForAverage(double average){
         if(!Double.isFinite(average)||average<=0)return 0;
-        // Baseline 3 s at cost 3; +0.5 s for each additional average cost.
-        // Round to the shown tenth of a second, bounded for future cards.
-        double seconds=Math.max(2.0,Math.min(5.0,3.0+(average-3.0)*0.5));
-        return Math.round(seconds*10.0)*100L;
+        // A 3.2-cost deck takes precisely 3.2 s per regenerated point.
+        // Millisecond precision preserves meaningful differences even for ten-card decks.
+        return Math.max(100L,Math.round(average*1000.0));
     }
     BattleEssence(int initial,long now,double average){
         stepMs=stepForAverage(average);

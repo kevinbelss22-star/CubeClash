@@ -56,6 +56,7 @@ final class CardCatalog {
         }
     }
 
+    static final int FOREST_START=12;
     static final Card[] ALL = {
         new Card("holzpfahl","Holzpfahl-Salve","Zauber",Rarity.EARTH,R.drawable.card_holzpfahl,true,2,
             "Ein Hagel zugespitzter Trainingspfähle schlägt in einen kleinen Bereich des Lagers ein.",
@@ -92,7 +93,19 @@ final class CardCatalog {
             "Defensive Einzelziel-Abwehr",0,89,0,820,96,0,1.0,1,0,0,0,"Boden & Luft"),
         new Card("barrikade","Pfeilstand-Barrikade","Gebäude",Rarity.SAPPHIRE,R.drawable.card_barrikade,false,4,
             "Ein mit Saphiren verstärkter Schützenstand hält das Lager gegen anrückende Truppen.",
-            "Stabile Fernkampfverteidigung",0,112,0,1250,98,0,1.15,1,0,0,0,"Boden & Luft")
+            "Stabile Fernkampfverteidigung",0,112,0,1250,98,0,1.15,1,0,0,0,"Boden & Luft"),
+        new Card("waldhueter","Waldhüter","Boden Einheit",Rarity.GOLD,R.drawable.card_waldhueter,false,3,
+            "Ein flinker Wächter mit blattförmiger Speerspitze schützt die verborgenen Pfade der Lichtung.",
+            "Mobiler Einzelziel-Angreifer",0,0,118,510,96,2.1,1.05,1,0,0,0,"Boden"),
+        new Card("mooswacht","Mooswacht","Tank Einheit",Rarity.SAPPHIRE,R.drawable.card_mooswacht,false,6,
+            "Der uralte Steinwächter trägt einen leuchtenden Waldkern und ist von Moos und Wurzeln umgeben.",
+            "Schwerer Tank mit Flächendruck",140,0,0,2350,92,.65,.6,1,0,0,0,"Boden"),
+        new Card("dornenwirbel","Dornenwirbel","Zauber",Rarity.EARTH,R.drawable.card_dornenwirbel,false,2,
+            "Verzauberte Ranken wirbeln um ein Zielgebiet und treffen alles am Boden.",
+            "Günstige Flächenkontrolle",48,0,0,0,100,0,0,0,3,1.8,0,"Boden"),
+        new Card("waldturm","Kronenwacht-Turm","Gebäude",Rarity.GOLD,R.drawable.card_waldturm,false,4,
+            "Ein in den Wald gebauter Wachturm feuert Bolzen aus seinem geschützten Nest.",
+            "Defensive Fernkampf-Abwehr",0,116,0,1120,96,0,1.2,1,0,0,0,"Boden & Luft")
     };
     static int[] initialDeck() {
         int[] deck=new int[10];java.util.Arrays.fill(deck,-1);

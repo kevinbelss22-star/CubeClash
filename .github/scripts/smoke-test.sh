@@ -24,11 +24,17 @@ back() { adb shell input keyevent 4; sleep 1; }
 shot modes
 center 200 92
 shot normal-home
+tap 200 "$((h-w*218/400))"
+shot training-stage-road
+adb shell input swipe "$((w/2))" "$((h*27/100))" "$((w/2))" "$((h*75/100))" 350
+sleep 1
+shot locked-forest-stage
+back
 prefs cubeclash_profile > smoke-results/normal-initial.xml
 grep -q 'name="essence_holzpfahl" value="1"' smoke-results/normal-initial.xml
 grep -q 'name="gold" value="10000"' smoke-results/normal-initial.xml
 grep -q 'name="rubies" value="250"' smoke-results/normal-initial.xml
-for id in funken golem drohnen barrikade; do grep -q "name=\"level_${id}\" value=\"0\"" smoke-results/normal-initial.xml; done
+for id in funken golem drohnen barrikade waldhueter mooswacht dornenwirbel waldturm; do grep -q "name=\"level_${id}\" value=\"0\"" smoke-results/normal-initial.xml; done
 d 346 169
 shot normal-settings
 back
@@ -85,7 +91,7 @@ back
 center 200 154
 shot development-home
 prefs cubeclash_development > smoke-results/development-initial.xml
-for id in holzpfahl funken rekrut speer hammer bogen heiler golem segel drohnen puppe barrikade; do
+for id in holzpfahl funken rekrut speer hammer bogen heiler golem segel drohnen puppe barrikade waldhueter mooswacht dornenwirbel waldturm; do
   grep -q "name=\"level_${id}\" value=\"1\"" smoke-results/development-initial.xml
   grep -q "name=\"essence_${id}\" value=\"1\"" smoke-results/development-initial.xml
 done
@@ -130,6 +136,46 @@ center 200 154
 shot restart-development
 prefs cubeclash_development > smoke-results/development-restarted.xml
 cmp smoke-results/development.xml smoke-results/development-restarted.xml
+# Test-only match result entry: the normal save must remain unchanged.
+d 346 169
+center 200 -15
+center 200 187
+shot stage-test
+for i in {1..8}; do center 200 104; done
+shot stage-unlock
+prefs cubeclash_development > smoke-results/stage-unlocked.xml
+grep -q 'name="victory_points" value="256"' smoke-results/stage-unlocked.xml
+grep -q 'name="rewarded_milestones" value="31"' smoke-results/stage-unlocked.xml
+grep -q 'name="stage_celebration" value="1"' smoke-results/stage-unlocked.xml
+grep -q 'name="gold" value="23500"' smoke-results/stage-unlocked.xml
+grep -q 'name="rubies" value="675"' smoke-results/stage-unlocked.xml
+back
+shot forest-stage-road
+back
+shot forest-home
+d 346 169
+center 200 -15
+center 200 187
+center 157 -65
+center 241 15
+shot stage-loss-preview
+center 200 104
+shot stage-loss
+prefs cubeclash_development > smoke-results/stage-loss.xml
+grep -q 'name="victory_points" value="228"' smoke-results/stage-loss.xml
+grep -q 'name="rewarded_milestones" value="31"' smoke-results/stage-loss.xml
+grep -q 'name="stage_celebration" value="0"' smoke-results/stage-loss.xml
+grep -q 'name="gold" value="23500"' smoke-results/stage-loss.xml
+grep -q 'name="rubies" value="675"' smoke-results/stage-loss.xml
+prefs cubeclash_profile > smoke-results/normal-after-stage.xml
+cmp smoke-results/normal-deck.xml smoke-results/normal-after-stage.xml
+adb shell am force-stop "$PACKAGE"
+adb shell am start -W -n "$PACKAGE/.MainActivity" | tee smoke-results/stage-restart.txt
+sleep 7
+center 200 154
+shot stage-restarted
+prefs cubeclash_development > smoke-results/stage-restarted.xml
+cmp smoke-results/stage-loss.xml smoke-results/stage-restarted.xml
 adb logcat -d -s AndroidRuntime:E CubeClash:E > smoke-results/crashes.txt
 adb logcat -d -s CubeClash:I > smoke-results/navigation.txt
 cat smoke-results/crashes.txt smoke-results/navigation.txt
@@ -140,12 +186,16 @@ grep -q 'Mode: START' smoke-results/navigation.txt
 grep -q 'Mode: DEVELOPMENT' smoke-results/navigation.txt
 grep -q 'Active deck: 5' smoke-results/navigation.txt
 grep -q 'Active deck: 2' smoke-results/navigation.txt
-grep -q 'Collection filters: 8 results 2' smoke-results/navigation.txt
-grep -q 'Collection filters: 0 results 12' smoke-results/navigation.txt
+grep -q 'Collection filters: 8 results 3' smoke-results/navigation.txt
+grep -q 'Collection filters: 0 results 16' smoke-results/navigation.txt
 grep -q 'Stats opened: rekrut' smoke-results/navigation.txt
-grep -q 'Essence test interval: 2500 ms' smoke-results/navigation.txt
+grep -q 'Essence test interval: 2000 ms' smoke-results/navigation.txt
 grep -q 'Essence test interval: 3000 ms' smoke-results/navigation.txt
 grep -q 'Essence test spent: 2 balance 10' smoke-results/navigation.txt
-test "$(grep -c 'Development settings opened' smoke-results/navigation.txt)" -eq 1
+test "$(grep -c 'Development settings opened' smoke-results/navigation.txt)" -eq 3
 grep -q 'Development balance: 20000 / 500' smoke-results/navigation.txt
-echo "PASS: five independent decks, card filters, combat essence test, card health, upper settings, all development cards, separate currency and persistent profiles."
+grep -q 'Stage road opened: 0 points' smoke-results/navigation.txt
+grep -q 'Stage result: 3:0 delta 32 points 256' smoke-results/navigation.txt
+grep -q 'Stage unlocked: Waldlichtung' smoke-results/navigation.txt
+grep -q 'Stage result: 1:2 delta -28 points 228' smoke-results/navigation.txt
+echo "PASS: exact essence, stage ladder, rewards, unlock animation, loss scoring, persistence and isolated profiles."

@@ -11,6 +11,8 @@ final class PlayerProfile {
     final boolean development;
     String name="Spieler";
     int level=1,xp=0,xpRequired=100,gold=10000,rubies=250,wins=0;
+    int victoryPoints=0, rewardedMilestones=0;
+    boolean pendingStageCelebration;
     final int[] levels=new int[CardCatalog.ALL.length];
     final int[] essence=new int[CardCatalog.ALL.length];
     static final int MAX_DECKS=5, DECK_SIZE=10;
@@ -25,6 +27,10 @@ final class PlayerProfile {
         preferences=context.getSharedPreferences(development?"cubeclash_development":"cubeclash_profile",Context.MODE_PRIVATE);
         gold=Math.max(0,Math.min(MAX_CURRENCY,preferences.getInt("gold",10000)));
         rubies=Math.max(0,Math.min(MAX_CURRENCY,preferences.getInt("rubies",250)));
+        wins=Math.max(0,preferences.getInt("wins",0));
+        victoryPoints=Math.max(0,preferences.getInt("victory_points",0));
+        rewardedMilestones=preferences.getInt("rewarded_milestones",0)&31;
+        pendingStageCelebration=preferences.getInt("stage_celebration",0)==1;
         boolean migrate=preferences.getInt("economy_version",0)<4;
         SharedPreferences.Editor initial=preferences.edit().putInt("economy_version",4).putInt("gold",gold).putInt("rubies",rubies);
         for(int i=0;i<CardCatalog.ALL.length;i++){
@@ -52,6 +58,8 @@ final class PlayerProfile {
         }
         deck=decks[activeDeck];
         initial.putInt("active_deck",activeDeck);
+        initial.putInt("wins",wins).putInt("victory_points",victoryPoints)
+                .putInt("rewarded_milestones",rewardedMilestones).putInt("stage_celebration",pendingStageCelebration?1:0);
         initial.commit();
     }
     boolean owned(int id){return id>=0&&id<levels.length&&levels[id]>0;}
@@ -64,7 +72,37 @@ final class PlayerProfile {
     }
     int deckCount(){return deckCount(activeDeck);}
     int deckCount(int index){int n=0;for(int i:decks[index])if(owned(i))n++;return n;}
-    double averageDeckCost(){int sum=0,count=deckCount();for(int id:deck)if(owned(id))sum+=CardCatalog.ALL[id].cost;return count==0?0:sum/(double)count;}
+    int deckTotalCost(){int sum=0;for(int id:deck)if(owned(id))sum+=CardCatalog.ALL[id].cost;return sum;}
+    double averageDeckCost(){int count=deckCount();return count==0?0:deckTotalCost()/(double)count;}
+    boolean forestUnlocked(){return StageProgress.forestUnlocked(rewardedMilestones);}
+    String stageName(){return StageProgress.name(forestUnlocked());}
+    boolean cardAvailable(int id){return id>=0&&id<CardCatalog.ALL.length&&(id<CardCatalog.FOREST_START||forestUnlocked());}
+    static final class MatchResult{
+        final int delta,actualDelta,gold,rubies;final boolean newStage;
+        MatchResult(int delta,int actualDelta,int gold,int rubies,boolean newStage){
+            this.delta=delta;this.actualDelta=actualDelta;this.gold=gold;this.rubies=rubies;this.newStage=newStage;
+        }
+    }
+    /** To be called once by the future authoritative match-end logic. Saves reward and points atomically. */
+    MatchResult applyMatchResult(int myTowers,int theirTowers){
+        int delta=StageProgress.delta(myTowers,theirTowers);
+        int next=StageProgress.pointsAfter(victoryPoints,delta);
+        int newBits=StageProgress.reachedMask(next)&~rewardedMilestones;
+        int nextMask=rewardedMilestones|newBits;
+        int nextGold=(int)Math.min(MAX_CURRENCY,(long)gold+StageProgress.reward(newBits,StageProgress.GOLD));
+        int nextRubies=(int)Math.min(MAX_CURRENCY,(long)rubies+StageProgress.reward(newBits,StageProgress.RUBIES));
+        boolean unlock=!forestUnlocked()&&StageProgress.forestUnlocked(nextMask);
+        int nextWins=delta>0&&wins<Integer.MAX_VALUE?wins+1:wins;
+        boolean pending=pendingStageCelebration||unlock;
+        if(!preferences.edit().putInt("victory_points",next).putInt("rewarded_milestones",nextMask)
+                .putInt("wins",nextWins).putInt("gold",nextGold).putInt("rubies",nextRubies)
+                .putInt("stage_celebration",pending?1:0).commit())return null;
+        MatchResult result=new MatchResult(delta,next-victoryPoints,nextGold-gold,nextRubies-rubies,unlock);
+        victoryPoints=next;rewardedMilestones=nextMask;wins=nextWins;gold=nextGold;rubies=nextRubies;pendingStageCelebration=pending;
+        return result;
+    }
+    MatchResult testMatch(int myTowers,int theirTowers){return BuildConfig.DEBUG&&development?applyMatchResult(myTowers,theirTowers):null;}
+    void acknowledgeStage(){if(preferences.edit().putInt("stage_celebration",0).commit())pendingStageCelebration=false;}
     int deckSlot(int id){for(int i=0;i<deck.length;i++)if(deck[i]==id&&id>=0)return i;return -1;}
     boolean addToDeck(int id,int slot){
         if(!owned(id)||slot<0||slot>=deck.length||deck[slot]!=-1||deckSlot(id)>=0)return false;

@@ -1,8 +1,17 @@
-# Cube Clash – Android 0.5.1
+# Cube Clash – Android 0.6.0
 
 Eigenständiges natives Android-Spiel im farbenfrohen Voxel-Fantasy-Stil.
 
-## Neu in Version 0.5.1
+## Neu in Version 0.6.0
+- Stage-Pfad: auf das Stage-Schild über Kämpfen tippen und vertikal durch den Belohnungsweg scrollen. Ausbildungs Lager bei 0 SP, Waldlichtung bei 250 SP mit eigenem originalen Voxel-Waldmodell.
+- Punkte pro Match: +25/+28/+32 für Siege mit 1/2/3 zerstörten Türmen, bei einer Niederlage -25/-28/-32 anhand der gegnerischen Turmzahl. Gleichstand 0, Mindestpunktestand 0.
+- Einmalige automatische Währungsbelohnungen bei 50/100/150/200/250 SP: 500 Gold, 25 Rubine, 1.000 Gold, 50 Rubine, 2.000 Gold + 100 Rubine. Nach Verlusten bleiben erhaltene Belohnungen und die erreichte Stage erhalten.
+- Animierte Stage-Freischaltung mit Modell, Währungen und vier Waldkarten (Waldhüter, Mooswacht, Dornenwirbel und Kronenwacht-Turm). 16 Karten insgesamt; acht normale Startkarten unverändert. Stage-Karten sind in normalen Profilen nach Waldlichtung erhältlich, aber nicht automatisch im Besitz. Development besitzt wie bisher alle Karten zum Testen.
+- Separater Ergebnis-Test unter Einstellungen > Development > Stage-Test: zerstörte Türme für beide Seiten wählen, Regeln und Freischaltanimation testen. Kein echter Kampf; normale Profile können keine Testergebnisse übernehmen.
+- Kampfessenz: Summe der tatsächlichen Einsatzkosten / Zahl belegter Plätze = Sekunden pro Essenz. Millisekunden-Genauigkeit (Anzeige mit zwei Nachkommastellen). Beispiel: 32 Gesamtkosten bei 10 Karten = 3,20 s pro Essenz. Aktualisierung bei Karten-/Deckwechsel und Nutzung dieser Rate in der Live-Vorschau. Leere Slots zählen nicht; Upgrade-Stufen ändern die Einsatzkosten nicht.
+- Bestehende Konten behalten bei kompatibler APK-Signatur Karten, Decks und Guthaben; Stage-Werte starten neu bei 0.
+
+## Vorhanden seit Version 0.5.1
 - Regeneration pro aktivem Deck: Mittelwert der Einsatz-Essenzkosten aller belegten Kartenplätze, nicht der Kartenlevel. Intervall = 3 s + (Mittelwert − 3) × 0,5 s, auf 0,1 s gerundet und auf 2–5 s begrenzt. Leere Slots zählen nicht; ein komplett leeres Deck hat keine Rate.
 - Die Deckansicht aktualisiert die Rate und die Zeit von 0 bis 12 sofort bei Karten- oder Deckwechsel. Die Kampfessenz-Testvorschau nutzt diese deckabhängige Rate tatsächlich, ohne Überschuss bei 12 zu speichern. Die späteren Kämpfe sollen die Rate zum Kampfstart übernehmen.
 
@@ -30,7 +39,7 @@ Eigenständiges natives Android-Spiel im farbenfrohen Voxel-Fantasy-Stil.
 - Zehn Deckplätze, acht belegt; scrollbare Sammlung; Kartenmenü mit Upgrade und Info.
 - Kartenlevel 1–20; Gold und Kartenessenz werden erst nach ausdrücklicher Bestätigung abgezogen. Der Fortschritt wird lokal gespeichert.
 - Info mit Lore, Typ, Seltenheit, Rolle, Einsatz- und Upgrade-Essenz; Werteblatt mit Kampfwerten. Vorläufige Balance: Schadens-/TP-Skalierung 7,5 % je Level.
-- Kampf und Kartenfreischaltung sind noch nicht implementiert.
+- Echte Kämpfe und das Erhalten von Karten durch Belohnungen sind noch nicht implementiert.
 
 ## Vorhanden seit Version 0.2.0
 - Neue originale Ladeillustration mit Voxel-Abenteurern, animiertem Würfel, Partikeln und Ladeleiste.

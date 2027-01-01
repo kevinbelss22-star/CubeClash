@@ -35,7 +35,7 @@ public final class CubeClashView extends View {
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Bitmap world;
     private final Bitmap splashArt;
-    private final Bitmap arenaArt;
+    private final Bitmap arenaArt, forestArt;
     private PlayerProfile profile;
     private boolean modeChoice=BuildConfig.DEBUG;
     private final Bitmap[] cardArt = new Bitmap[CardCatalog.ALL.length];
@@ -53,18 +53,22 @@ public final class CubeClashView extends View {
     private boolean switching;
     private float downX, downY;
     private boolean touchCancelled;
-    private static final int NONE=0, UPGRADE=2, INFO=3, SLOTS=4, PICK_CARD=5, DEV_TOOLS=6, SETTINGS=7, FILTER=8, ESSENCE_PREVIEW=9;
+    private static final int NONE=0, UPGRADE=2, INFO=3, SLOTS=4, PICK_CARD=5, DEV_TOOLS=6, SETTINGS=7, FILTER=8, ESSENCE_PREVIEW=9, STAGE_ROAD=11, STAGE_TEST=12, STAGE_UNLOCK=13;
     private static final int CLOSE=10, OPEN_UPGRADE=11, CONFIRM=13, TAB_GENERAL=14, TAB_STATS=15,
         DECK_ACTION=16, START_NORMAL=17, START_DEV=18, MODE_SWITCH=19,
         GOLD_SMALL=20, GOLD_LARGE=21, RUBY_SMALL=22, RUBY_LARGE=23,
         EMPTY_SLOT=100, ADD_SLOT=200, PICK_ID=300,
         DECK_SELECT=400, SHOW_DECKS=405, SHOW_COLLECTION=406, OPEN_FILTER=407,
-        OPEN_DEV=408, CLEAR_FILTER=409, PREVIEW=410, FILTER_TOGGLE=500, TEST_CARD=600;
+        OPEN_DEV=408, CLEAR_FILTER=409, PREVIEW=410, FILTER_TOGGLE=500, TEST_CARD=600, OPEN_STAGE_TEST=700, MY_TOWERS=710, THEIR_TOWERS=720, APPLY_MATCH=730;
     private int selectedSlot=-1;
     private boolean collection=false;
     private int filters=0;
     private float cardContentTop;
     private BattleEssence preview;
+    private float stageScroll=-1,stageMaxScroll,stageScrollAtDown,roadTop,roadBottom;
+    private int myTowers=3,theirTowers=0;
+    private long unlockStarted;
+    private boolean stageDrag;
     private final String[] filterLabels={"Freigeschaltet","Gesperrt","Einheiten","Zauber","Gebäude","Erde","Gold","Saphir","Upgrade verfügbar","Im aktiven Deck"};
     private final ArrayList<Hit> cardControls=new ArrayList<>();
     private int overlay=NONE, selectedCard=-1, infoTab=0;
@@ -98,6 +102,7 @@ public final class CubeClashView extends View {
         world = BitmapFactory.decodeResource(getResources(), R.drawable.lobby_world, options);
         splashArt = BitmapFactory.decodeResource(getResources(), R.drawable.loading_scene, options);
         arenaArt = BitmapFactory.decodeResource(getResources(), R.drawable.training_arena, options);
+        forestArt = BitmapFactory.decodeResource(getResources(), R.drawable.forest_arena, options);
         for(int i=0;i<cardArt.length;i++)cardArt[i]=BitmapFactory.decodeResource(getResources(),CardCatalog.ALL[i].art,options);
         Random random = new Random(217);
         for (float[] s : sparks) {
@@ -145,7 +150,7 @@ public final class CubeClashView extends View {
         float progress = Math.min(1f, (SystemClock.uptimeMillis() - started) / (float) LOAD_MS);
         if (loading && progress >= 1f) {
             loading = false;
-            if(!modeChoice)announcePage();
+            if(!modeChoice){announcePage();if(profile.pendingStageCelebration)showStageUnlock();}
         }
         canvas.save();
         canvas.scale(scale, scale);
@@ -178,9 +183,16 @@ public final class CubeClashView extends View {
         float x=event.getX()/scale,y=event.getY()/scale;
         switch(event.getActionMasked()){
             case MotionEvent.ACTION_DOWN:
-                downX=x;downY=y;touchCancelled=false;verticalDrag=false;scrollAtDown=cardsScroll;
+                downX=x;downY=y;touchCancelled=false;verticalDrag=false;stageDrag=false;scrollAtDown=cardsScroll;stageScrollAtDown=stageScroll;
                 return true;
             case MotionEvent.ACTION_MOVE:
+                if(!modeChoice&&overlay==STAGE_ROAD&&downY>=roadTop&&downY<=roadBottom){
+                    float dy=y-downY,dx=x-downX;
+                    if(stageDrag||(Math.abs(dy)>7&&Math.abs(dy)>Math.abs(dx))){
+                        stageDrag=true;stageScroll=Math.max(0,Math.min(stageMaxScroll,stageScrollAtDown-dy));invalidate();
+                    }
+                    return true;
+                }
                 if(!modeChoice && overlay==NONE && page==CARDS && !switching && downY>=cardContentTop && downY<navY()-2){
                     float dx=x-downX,dy=y-downY;
                     if(verticalDrag||(Math.abs(dy)>10&&Math.abs(dy)>Math.abs(dx)*1.1f)){
@@ -191,7 +203,7 @@ public final class CubeClashView extends View {
             case MotionEvent.ACTION_CANCEL:
                 touchCancelled=true;return true;
             case MotionEvent.ACTION_UP:
-                if(touchCancelled||verticalDrag)return true;
+                if(touchCancelled||verticalDrag||stageDrag)return true;
                 float dx=x-downX,dy=y-downY;
                 boolean tap=Math.abs(dx)<20&&Math.abs(dy)<20;
                 if(modeChoice||overlay!=NONE){
@@ -213,6 +225,9 @@ public final class CubeClashView extends View {
                 }
                 if(tap&&page==HOME&&x>=321&&x<=371&&y>=headerY()+87&&y<=headerY()+132){
                     overlay=SETTINGS;notice="";modalHits.clear();invalidate();return true;
+                }
+                if(tap&&page==HOME&&x>=47&&x<=353&&y>=navY()-168&&y<=navY()-103){
+                    openStageRoad();performClick();return true;
                 }
                 if(tap&&page==CARDS&&y>headerY()+54&&y<navY()-2){
                     for(Hit hit:cardControls)if(hit.rect.contains(x,y)){
@@ -238,7 +253,9 @@ public final class CubeClashView extends View {
     boolean handleBack(){
         if(loading||modeChoice)return false;
         if(overlay!=NONE){
-            if(overlay==UPGRADE||overlay==SLOTS)overlay=INFO;else if(overlay==DEV_TOOLS)overlay=SETTINGS;else overlay=NONE;
+            if(overlay==STAGE_UNLOCK){profile.acknowledgeStage();openStageRoad();return true;}
+            if(overlay==UPGRADE||overlay==SLOTS)overlay=INFO;else if(overlay==DEV_TOOLS)overlay=SETTINGS;
+            else if(overlay==STAGE_TEST)overlay=DEV_TOOLS;else overlay=NONE;
             modalHits.clear();notice="";invalidate();return true;
         }
         if(page==CARDS&&!switching){selectPage(HOME);return true;}
@@ -258,9 +275,19 @@ public final class CubeClashView extends View {
         modeChoice=false;overlay=NONE;selectedCard=-1;selectedSlot=-1;
         cardsScroll=0;collection=false;filters=0;preview=null;page=HOME;previousPage=HOME;switching=false;notice="";
         Log.i("CubeClash","Mode: "+(profile.development?"DEVELOPMENT":"START"));
-        announcePage();modalHits.clear();invalidate();
+        announcePage();modalHits.clear();
+        if(profile.pendingStageCelebration)showStageUnlock();
+        invalidate();
     }
 
+    private void openStageRoad(){
+        overlay=STAGE_ROAD;stageScroll=-1;modalHits.clear();notice="";
+        Log.i("CubeClash","Stage road opened: "+profile.victoryPoints+" points");invalidate();
+    }
+    private void showStageUnlock(){
+        overlay=STAGE_UNLOCK;unlockStarted=SystemClock.uptimeMillis();modalHits.clear();
+        Log.i("CubeClash","Stage unlocked: Waldlichtung");invalidate();
+    }
     private void modalAction(int action){
         if(modeChoice){
             if(action==START_NORMAL)selectMode(false);
@@ -282,8 +309,22 @@ public final class CubeClashView extends View {
                 if(profile.deckSlot(id)>=0&&preview.spend(CardCatalog.ALL[id].cost,SystemClock.uptimeMillis()))
                     Log.i("CubeClash","Essence test spent: "+CardCatalog.ALL[id].cost+" balance "+preview.balance());
             }
+        }else if(overlay==STAGE_TEST){
+            if(!BuildConfig.DEBUG||!profile.development){overlay=NONE;return;}
+            if(action>=MY_TOWERS&&action<MY_TOWERS+4)myTowers=action-MY_TOWERS;
+            else if(action>=THEIR_TOWERS&&action<THEIR_TOWERS+4)theirTowers=action-THEIR_TOWERS;
+            else if(action==APPLY_MATCH){
+                PlayerProfile.MatchResult r=profile.testMatch(myTowers,theirTowers);
+                if(r!=null){
+                    notice=(r.delta>0?"Sieg":r.delta<0?"Niederlage":"Unentschieden")+" · "+(r.actualDelta>0?"+":"")+r.actualDelta+" SP";
+                    if(r.gold>0||r.rubies>0)notice+=" · +"+r.gold+" Gold / +"+r.rubies+" Rubine";
+                    Log.i("CubeClash","Stage result: "+myTowers+":"+theirTowers+" delta "+r.delta+" points "+profile.victoryPoints);
+                    if(r.newStage)showStageUnlock();
+                }
+            }
         }else if(overlay==DEV_TOOLS){
             if(!BuildConfig.DEBUG||!profile.development){overlay=NONE;return;}
+            if(action==OPEN_STAGE_TEST){overlay=STAGE_TEST;notice="";modalHits.clear();invalidate();return;}
             if(action==MODE_SWITCH){goToModeChoice();return;}
             boolean changed=false;
             switch(action){
@@ -348,8 +389,8 @@ public final class CubeClashView extends View {
         final String description = page == HOME
                 ? "Cube Clash. Start. Level " + profile.level + ", " + profile.xp + " von " + profile.xpRequired
                     + " XP. " + profile.gold + " Gold und " + profile.rubies + " Rubine. "
-                    + profile.name + ", " + profile.wins + " Siege, Banner, Ausbildungs Lager, Kämpfen."
-                : "Cube Clash. Karten. Deck, "+profile.deckCount()+" von zehn Plätzen. Sammlung, "+profile.ownedCount()+" von zwölf Karten.";
+                    + profile.name + ", " + profile.wins + " Siege, "+profile.victoryPoints+" Siegespunkte, Banner, "+profile.stageName()+", Kämpfen."
+                : "Cube Clash. Karten. Deck, "+profile.deckCount()+" von zehn Plätzen. Sammlung, "+profile.ownedCount()+" von "+CardCatalog.ALL.length+" Karten.";
         Log.i("CubeClash", page == HOME ? "Screen: HOME" : "Screen: CARDS");
         post(() -> setContentDescription(description));
     }
@@ -387,6 +428,9 @@ public final class CubeClashView extends View {
         else if(overlay==SETTINGS)drawSettings(c);
         else if(overlay==FILTER)drawFilters(c);
         else if(overlay==ESSENCE_PREVIEW)drawEssencePreview(c);
+        else if(overlay==STAGE_ROAD)drawStageRoad(c);
+        else if(overlay==STAGE_TEST)drawStageTest(c);
+        else if(overlay==STAGE_UNLOCK)drawStageUnlock(c);
         else if(overlay==SLOTS||overlay==PICK_CARD)drawDeckPicker(c);
         else if(overlay!=NONE)drawCardOverlay(c);
     }
@@ -477,12 +521,13 @@ public final class CubeClashView extends View {
         c.drawOval(new RectF(65,bottom-39,335,bottom+1),p);
         color(0x4035d8ca);
         c.drawOval(new RectF(105,bottom-23,295,bottom-5),p);
-        if(arenaArt!=null) {
-            float s=Math.min(size/arenaArt.getWidth(),size/arenaArt.getHeight());
-            float aw=arenaArt.getWidth()*s, ah=arenaArt.getHeight()*s;
+        Bitmap stageImage=profile.forestUnlocked()?forestArt:arenaArt;
+        if(stageImage!=null) {
+            float s=Math.min(size/stageImage.getWidth(),size/stageImage.getHeight());
+            float aw=stageImage.getWidth()*s, ah=stageImage.getHeight()*s;
             float left=(WIDTH-aw)/2, yy=y+(size-ah)/2;
             color(0xffffffff);
-            c.drawBitmap(arenaArt,null,new RectF(left,yy,left+aw,yy+ah),p);
+            c.drawBitmap(stageImage,null,new RectF(left,yy,left+aw,yy+ah),p);
         } else {
             isoCube(c,WIDTH/2,top+available/2,Math.min(size/3,58),0xff8ad666,0xff806442,0xff586c88);
         }
@@ -514,6 +559,7 @@ public final class CubeClashView extends View {
     }
     private int filteredCount(){int n=0;for(int id=0;id<CardCatalog.ALL.length;id++)if(matchesFilter(id))n++;return n;}
     private String decimalOne(double value){return String.format(Locale.GERMANY,"%.1f",value);}
+    private String decimalTwo(double value){return String.format(Locale.GERMANY,"%.2f",value);}
     private void sectionTab(Canvas c,float x,float y,float w,String label,boolean active,int action){
         panel(c,x,y,w,44,8,active?0xff285e62:0xee182b48,active?MINT:0xff577893);
         if(active)fill(c,x+12,y+40,x+w-12,y+42,MINT);
@@ -528,7 +574,7 @@ public final class CubeClashView extends View {
         if(collection){
             int count=filteredCount();
             panel(c,14,head,372,56,8,0xf21a3645,0xff639caa);
-            text(c,profile.ownedCount()+" / 12 gesammelt",26,head+22,15,WHITE,heavy,Paint.Align.LEFT);
+            text(c,profile.ownedCount()+" / "+CardCatalog.ALL.length+" gesammelt",26,head+22,15,WHITE,heavy,Paint.Align.LEFT);
             text(c,count+" Karten sichtbar",26,head+42,12,MUTED,bold,Paint.Align.LEFT);
             String label=filters==0?"Filter":"Filter · "+Integer.bitCount(filters);
             panel(c,270,head+9,104,38,7,filters==0?0xff34586b:0xff257762,filters==0?0xffa3bcc9:MINT);
@@ -581,10 +627,10 @@ public final class CubeClashView extends View {
             text(c,"KAMPFESSENZ",28,summary+23,15,MINT,heavy,Paint.Align.LEFT);
             int count=profile.deckCount();double avg=profile.averageDeckCost();
             double rate=BattleEssence.stepForAverage(avg)/1000.0;
-            propertyBox(c,26,summary+33,108,52,"1 Essenz",count==0?"—":decimalOne(rate)+" s",MINT);
-            propertyBox(c,146,summary+33,108,52,"Ø Kartenkosten",count==0?"—":decimalOne(avg),GOLD);
-            propertyBox(c,266,summary+33,108,52,"12 Essenz voll",count==0?"—":decimalOne(rate*BattleEssence.CAP)+" s",WHITE);
-            text(c,count==0?"Füge Karten hinzu, um die Rate zu berechnen.":"Günstigeres Deck = schnellere Regeneration",28,summary+105,13,MUTED,bold,Paint.Align.LEFT);
+            propertyBox(c,26,summary+33,108,52,"1 Essenz",count==0?"—":decimalTwo(rate)+" s",MINT);
+            propertyBox(c,146,summary+33,108,52,"Ø Kartenkosten",count==0?"—":decimalTwo(avg),GOLD);
+            propertyBox(c,266,summary+33,108,52,"Gesamtkosten",count==0?"—":String.valueOf(profile.deckTotalCost()),WHITE);
+            text(c,count==0?"Füge Karten hinzu, um die Rate zu berechnen.":"12 Essenz: "+decimalTwo(rate*BattleEssence.CAP)+" s · Ø Karte: "+decimalTwo(avg*rate)+" s",28,summary+105,13,MUTED,bold,Paint.Align.LEFT);
             float yy=summary+117;
             panel(c,26,yy,348,34,6,count>0?0xff28655d:0xff43515a,count>0?MINT:LINE);
             text(c,"Essenz testen",200,yy+23,15,count>0?WHITE:MUTED,heavy,Paint.Align.CENTER);
@@ -631,7 +677,7 @@ public final class CubeClashView extends View {
                 if(frac>0)round(c,x+7,y+hh-15,x+7+(w-14)*frac,y+hh-5,2,0xff267c73);
                 outlined(c,essenceLabel(id),x+w/2,y+hh-6,10,WHITE,INK,1,bold,Paint.Align.CENTER);
                 if(profile.deckSlot(id)>=0){octagon(c,x+w-12,y+13,10,0xff25846d);text(c,"✓",x+w-12,y+17,12,WHITE,heavy,Paint.Align.CENTER);}
-            }else text(c,"Gesperrt",x+w/2,y+hh-6,10,MUTED,bold,Paint.Align.CENTER);
+            }else text(c,profile.cardAvailable(id)?"Noch nicht erhalten":"Ab Waldlichtung",x+w/2,y+hh-6,10,MUTED,bold,Paint.Align.CENTER);
         }
     }
 
@@ -708,6 +754,7 @@ public final class CubeClashView extends View {
         text(c,"EINSTELLUNGEN",34,y+30,21,WHITE,heavy,Paint.Align.LEFT);
         closeButton(c,340,y+8);
         text(c,profile.development?"Test-Spielstand":"Normaler Spielstand",34,y+57,13,MUTED,bold,Paint.Align.LEFT);
+        text(c,"v"+BuildConfig.VERSION_NAME,366,y+57,12,MUTED,bold,Paint.Align.RIGHT);
         if(profile.development&&BuildConfig.DEBUG){
             modeButton(c,34,y+76,332,58,"Development","Test-Ressourcen verwalten",OPEN_DEV,0xff50416d,0xffd5b5ff);
             actionButton(c,34,y+150,332,48,"Modus wechseln",MODE_SWITCH,true,0xff3f536b,0xffc7d9f3);
@@ -737,7 +784,7 @@ public final class CubeClashView extends View {
         for(int i=0;i<3;i++)filterOption(c,i+5,34+i*112,y+208,106,38);
         text(c,"Weitere Filter",34,y+268,13,MINT,heavy,Paint.Align.LEFT);
         filterOption(c,8,34,y+276,332,38);filterOption(c,9,34,y+320,332,38);
-        text(c,filteredCount()+" von 12 Karten",200,y+380,13,MUTED,bold,Paint.Align.CENTER);
+        text(c,filteredCount()+" von "+CardCatalog.ALL.length+" Karten",200,y+380,13,MUTED,bold,Paint.Align.CENTER);
         actionButton(c,34,y+391,160,36,"Zurücksetzen",CLEAR_FILTER,true,0xff40586a,LINE);
         actionButton(c,206,y+391,160,36,"Fertig",CLOSE,true,0xff28665c,MINT);
     }
@@ -770,13 +817,13 @@ public final class CubeClashView extends View {
                 text(c,"—",x+32,yy+51,17,MUTED,bold,Paint.Align.CENTER);
             }
         }
-        text(c,"Deck "+(profile.activeDeck+1)+" · 1 Essenz alle "+decimalOne(preview.secondsPerUnit())+" s",200,y+378,13,MINT,bold,Paint.Align.CENTER);
+        text(c,"Deck "+(profile.activeDeck+1)+" · 1 Essenz alle "+decimalTwo(preview.secondsPerUnit())+" s",200,y+378,13,MINT,bold,Paint.Align.CENTER);
     }
     private void drawDevTools(Canvas c){
         modalHits.clear();fill(c,0,0,WIDTH,h,0xc006102b);
         if(!BuildConfig.DEBUG||!profile.development)return;
         float y=h*.5f-177;
-        panel(c,18,y,364,354,12,0xff193642,0xffd7b4ff);
+        panel(c,18,y,364,407,12,0xff193642,0xffd7b4ff);
         text(c,"DEVELOPMENT",34,y+29,20,0xffeddbff,heavy,Paint.Align.LEFT);
         closeButton(c,340,y+8);
         text(c,"Nur Test-Spielstand · getrennt vom Startmodus",34,y+51,12,MUTED,bold,Paint.Align.LEFT);
@@ -792,7 +839,156 @@ public final class CubeClashView extends View {
         actionButton(c,208,y+198,158,43,"+ 250",RUBY_LARGE,true,0xff7f3b59,0xffff9fb7);
         text(c,notice.isEmpty()?"Änderungen werden nur hier gespeichert.":notice,200,y+264,12,MINT,bold,Paint.Align.CENTER);
         actionButton(c,34,y+284,332,47,"Modus wechseln",MODE_SWITCH,true,0xff3f536b,0xffc7d9f3);
+        actionButton(c,34,y+341,332,46,"Stage-Test · Spielergebnis",OPEN_STAGE_TEST,true,0xff505075,0xffd7b4ff);
     }
+    private void stageImage(Canvas c,Bitmap image,float x,float y,float w,float hh){
+        if(image==null){isoCube(c,x+w/2,y+hh/2,Math.min(w,hh)*.24f,0xffe6c876,0xff63c49b,0xff2e816b);return;}
+        float k=Math.min(w/image.getWidth(),hh/image.getHeight());
+        float dw=image.getWidth()*k,dh=image.getHeight()*k;
+        color(0xffffffff);c.drawBitmap(image,null,new RectF(x+(w-dw)/2,y+(hh-dh)/2,x+(w+dw)/2,y+(hh+dh)/2),p);
+    }
+    private String pointsText(int points){return String.format(Locale.GERMANY,"%,d",points);}
+    private void roadNode(Canvas c,float yy,int points,boolean claimed){
+        circle(c,40,yy,22,0xff173b42);circle(c,40,yy,19,claimed?0xff367d59:0xff254956);
+        octagon(c,40,yy,15,claimed?0xff9fdfaa:0xff85a6b0);
+        octagon(c,40,yy,12,0xff193b43);
+        text(c,pointsText(points),40,yy+5,fitText(pointsText(points),26,14,heavy),claimed?MINT:WHITE,heavy,Paint.Align.CENTER);
+    }
+    private void roadReward(Canvas c,int index,float y){
+        boolean got=(profile.rewardedMilestones&(1<<index))!=0;
+        panel(c,78,y,295,89,10,got?0xff294e43:0xff1a3645,got?0xff8adaae:0xff648b91);
+        // Chunky mineral trail tile and reward marker, not a copied ladder UI.
+        float ix=114,iy=y+44;
+        isoCube(c,ix,iy+11,24,0xff83a75a,0xff5a6943,0xff374c36);
+        if(StageProgress.GOLD[index]>0)coin(c,ix,iy-10,15);else ruby(c,ix,iy-10,15);
+        String amount=StageProgress.GOLD[index]>0?pointsText(StageProgress.GOLD[index])+" Gold":pointsText(StageProgress.RUBIES[index])+" Rubine";
+        text(c,amount,154,y+32,20,StageProgress.GOLD[index]>0?GOLD:0xffffb3ca,heavy,Paint.Align.LEFT);
+        text(c,got?"Erhalten":"Bei "+StageProgress.MILESTONES[index]+" Siegespunkten",154,y+55,12,got?MINT:MUTED,bold,Paint.Align.LEFT);
+        if(got){circle(c,351,y+19,10,0xff4b9d6a);text(c,"✓",351,y+24,13,WHITE,heavy,Paint.Align.CENTER);}
+        else lock(c,350,y+21,8,MUTED);
+        roadNode(c,y+44,StageProgress.MILESTONES[index],got);
+    }
+    private void stageCards(Canvas c,float x,float y,float w,float height){
+        float gap=6,cw=(w-3*gap)/4;
+        for(int i=0;i<4;i++){
+            int id=CardCatalog.FOREST_START+i;
+            float xx=x+i*(cw+gap);
+            panel(c,xx,y,cw,height,6,0xff15343b,CardCatalog.ALL[id].rarity.color);
+            drawArt(c,id,xx+4,y+4,cw-8,height-34);
+            if(!profile.owned(id)){
+                fill(c,xx+4,y+4,xx+cw-4,y+height-30,0x8512202b);
+                lock(c,xx+cw/2,y+(height-30)/2,10,WHITE);
+            }
+            String name=CardCatalog.ALL[id].name;
+            if(i==3){
+                text(c,"Kronenwacht",xx+cw/2,y+height-17,fitText("Kronenwacht",cw-7,10,bold),WHITE,bold,Paint.Align.CENTER);
+                text(c,"Turm",xx+cw/2,y+height-6,10,WHITE,bold,Paint.Align.CENTER);
+            }else text(c,name,xx+cw/2,y+height-11,fitText(name,cw-7,11,bold),WHITE,bold,Paint.Align.CENTER);
+        }
+    }
+    private void drawStageRoad(Canvas c){
+        modalHits.clear();fill(c,0,0,WIDTH,h,0xf009202e);
+        float y=modalY(),bottom=modalBottom();
+        panel(c,12,y,376,91,11,0xff193b48,0xff6ba5a2);
+        text(c,"STAGE-PFAD",28,y+28,21,WHITE,heavy,Paint.Align.LEFT);
+        closeButton(c,342,y+8);
+        text(c,profile.stageName(),28,y+52,14,MINT,bold,Paint.Align.LEFT);
+        crown(c,296,y+50,12);
+        text(c,pointsText(profile.victoryPoints)+" SP",369,y+54,fitText(pointsText(profile.victoryPoints)+" SP",67,17,heavy),GOLD,heavy,Paint.Align.RIGHT);
+        round(c,28,y+65,372,y+81,5,0xff0a2432);
+        float f=Math.min(1f,profile.victoryPoints/(float)StageProgress.FOREST_THRESHOLD);
+        if(f>0)round(c,30,y+67,30+340*f,y+79,4,0xff69c893);
+        outlined(c,profile.forestUnlocked()?"Stage 1 erreicht":profile.victoryPoints+" / 250 SP",200,y+77,11,WHITE,INK,1.3f,bold,Paint.Align.CENTER);
+
+        roadTop=y+102;roadBottom=bottom-53;
+        float contentH=960;
+        stageMaxScroll=Math.max(0,contentH-(roadBottom-roadTop));
+        if(stageScroll<0)stageScroll=profile.forestUnlocked()?0:stageMaxScroll*(1-f);
+        stageScroll=Math.max(0,Math.min(stageMaxScroll,stageScroll));
+        c.save();c.clipRect(0,roadTop,400,roadBottom);c.translate(0,roadTop-stageScroll);
+        gradientRect(c,0,0,400,contentH,0xff193d36,0xff122c40);
+        line(c,40,40,40,902,8,0xff3d716e);
+        line(c,40,40,40,902,3,0xff9cc6aa);
+        // Current score marker interpolates between thresholds and remains visible on the trail.
+        float marker=roadScoreY(Math.min(250,profile.victoryPoints));
+        circle(c,40,marker,28,0xffb7e9bc);circle(c,40,marker,24,0xff387963);
+        panel(c,78,8,295,337,11,0xff234b40,profile.forestUnlocked()?MINT:0xff6d9887);
+        text(c,"STAGE 1",95,32,12,GOLD,heavy,Paint.Align.LEFT);
+        text(c,profile.forestUnlocked()?"FREIGESCHALTET":"250 SP",359,32,12,MINT,heavy,Paint.Align.RIGHT);
+        stageImage(c,forestArt,94,34,265,185);
+        outlined(c,"Waldlichtung",225,218,23,WHITE,INK,1.6f,heavy,Paint.Align.CENTER);
+        text(c,"+ 2.000 Gold  ·  + 100 Rubine",225,240,13,GOLD,bold,Paint.Align.CENTER);
+        text(c,profile.forestUnlocked()?"Neue Karten erhältlich":"Neue Karten ab Stage 1",225,258,12,MUTED,bold,Paint.Align.CENTER);
+        stageCards(c,90,265,271,70);
+        roadNode(c,215,250,profile.forestUnlocked());
+        for(int i=3;i>=0;i--)roadReward(c,i,360+(3-i)*102);
+        panel(c,78,778,295,172,11,0xff243e4b,0xff7595b5);
+        stageImage(c,arenaArt,93,790,265,105);
+        text(c,"Ausbildungs Lager",225,914,19,WHITE,heavy,Paint.Align.CENTER);
+        text(c,"START · 0 SP",225,935,12,GOLD,bold,Paint.Align.CENTER);
+        roadNode(c,864,0,true);
+        // A separate score pointer avoids covering threshold labels.
+        poly(c,new float[]{9,marker,21,marker-8,21,marker+8},MINT);
+        c.restore();
+        if(stageMaxScroll>0){
+            float track=roadBottom-roadTop,thumb=Math.max(22,track*track/(track+stageMaxScroll));
+            round(c,391,roadTop,395,roadBottom,2,0xff233a45);
+            float yy=roadTop+(track-thumb)*stageScroll/stageMaxScroll;
+            round(c,391,yy,395,yy+thumb,2,0xff8acbb4);
+        }
+        actionButton(c,104,bottom-45,192,42,"Zurück",CLOSE,true,0xff305b64,0xff96c2bd);
+    }
+    private float roadScoreY(int points){
+        int[] ps={0,50,100,150,200,250};
+        float[] ys={864,710,608,506,404,215};
+        for(int i=1;i<ps.length;i++)if(points<=ps[i]){
+            float f=(points-ps[i-1])/(float)(ps[i]-ps[i-1]);return ys[i-1]+f*(ys[i]-ys[i-1]);
+        }
+        return ys[5];
+    }
+    private void drawStageTest(Canvas c){
+        modalHits.clear();fill(c,0,0,WIDTH,h,0xc006102b);
+        if(!BuildConfig.DEBUG||!profile.development)return;
+        float y=h*.5f-210;
+        panel(c,18,y,364,420,12,0xff193642,0xffd7b4ff);
+        text(c,"STAGE-TEST",34,y+30,22,WHITE,heavy,Paint.Align.LEFT);
+        closeButton(c,340,y+8);
+        text(c,"Nur Development · kein echter Kampf",34,y+54,13,MUTED,bold,Paint.Align.LEFT);
+        text(c,profile.stageName()+"  ·  "+pointsText(profile.victoryPoints)+" SP",34,y+84,15,GOLD,heavy,Paint.Align.LEFT);
+        text(c,"Von dir zerstörte Türme",34,y+113,14,MINT,bold,Paint.Align.LEFT);
+        for(int i=0;i<4;i++)actionButton(c,34+i*84,y+123,78,43,String.valueOf(i),MY_TOWERS+i,true,myTowers==i?0xff2f8063:0xff344a5c,myTowers==i?MINT:LINE);
+        text(c,"Vom Gegner zerstörte Türme",34,y+194,14,0xffffa7a5,bold,Paint.Align.LEFT);
+        for(int i=0;i<4;i++)actionButton(c,34+i*84,y+204,78,43,String.valueOf(i),THEIR_TOWERS+i,true,theirTowers==i?0xff8a4c55:0xff344a5c,theirTowers==i?0xffffa7a5:LINE);
+        int delta=StageProgress.delta(myTowers,theirTowers);
+        text(c,(delta>0?"+":"")+delta+" Siegespunkte",200,y+278,23,delta>=0?MINT:0xffffa7a5,heavy,Paint.Align.CENTER);
+        actionButton(c,34,y+291,332,47,"Ergebnis übernehmen",APPLY_MATCH,true,0xff2b7663,MINT);
+        if(!notice.isEmpty())wrap(c,notice,200,y+365,319,13,WHITE,bold,Paint.Align.CENTER,2,19);
+        text(c,"25 / 28 / 32 SP · Unentschieden 0",200,y+405,11,MUTED,bold,Paint.Align.CENTER);
+    }
+    private void drawStageUnlock(Canvas c){
+        modalHits.clear();fill(c,0,0,WIDTH,h,0xef071e28);
+        float y=Math.max(modalY(),h*.5f-270);
+        float end=Math.min(modalBottom(),y+535),sec=(SystemClock.uptimeMillis()-unlockStarted)/1000f;
+        panel(c,15,y,370,end-y,13,0xff1c463b,0xffb9e4a0);
+        for(int i=0;i<25;i++){
+            float xx=22+(i*83%354),yy=y+8+(i*57+sec*(42+i%5*11))%Math.max(1,end-y-24);
+            square(c,xx,yy,2+i%3,i%3==0?GOLD:i%3==1?MINT:0xffe3c2ff,sec*84+i*31);
+        }
+        outlined(c,"GLÜCKWUNSCH!",200,y+43,29,GOLD,INK,2,heavy,Paint.Align.CENTER);
+        text(c,"STAGE 1 FREIGESCHALTET",200,y+66,14,MINT,heavy,Paint.Align.CENTER);
+        float bob=3*(float)Math.sin(sec*3);
+        stageImage(c,forestArt,47,y+72+bob,306,211);
+        outlined(c,"Waldlichtung",200,y+278,26,WHITE,INK,2,heavy,Paint.Align.CENTER);
+        panel(c,33,y+290,163,57,7,0xff3d5437,0xffdfc56d);
+        coin(c,56,y+318,14);text(c,"+ 2.000 Gold",119,y+323,15,GOLD,heavy,Paint.Align.CENTER);
+        panel(c,204,y+290,163,57,7,0xff3e4655,0xffffa2bc);
+        ruby(c,227,y+318,14);text(c,"+ 100 Rubine",290,y+323,15,0xffffb3ca,heavy,Paint.Align.CENTER);
+        text(c,"Neue Karten im Belohnungspool",200,y+367,13,MINT,bold,Paint.Align.CENTER);
+        stageCards(c,28,y+379,344,85);
+        text(c,profile.development?"Development: Testkarten bereits verfügbar":"Karten bleiben gesperrt, bis du sie erhältst.",200,y+479,12,MUTED,bold,Paint.Align.CENTER);
+        actionButton(c,33,end-49,334,39,"Weiter zum Stage-Pfad",CLOSE,true,0xff356d55,MINT);
+    }
+
     private void drawDeckPicker(Canvas c){
         modalHits.clear();fill(c,0,0,WIDTH,h,0xc006102b);
         float y=Math.max(modalY(),h*.5f-(overlay==SLOTS?160:220));
@@ -817,8 +1013,9 @@ public final class CubeClashView extends View {
         }else{
             text(c,"PLATZ "+(selectedSlot+1)+" BESETZEN",34,y+29,19,WHITE,heavy,Paint.Align.LEFT);
             text(c,"Wähle eine freigeschaltete Karte.",34,y+54,13,MUTED,bold,Paint.Align.LEFT);
-            int n=0;
-            float cellH=Math.min(108,(bottom-y-86)/3);
+            int n=0,available=0;
+            for(int id=0;id<CardCatalog.ALL.length;id++)if(profile.owned(id)&&profile.deckSlot(id)<0)available++;
+            float cellH=Math.min(108,(bottom-y-86)/Math.max(3,(available+3)/4));
             for(int id=0;id<CardCatalog.ALL.length;id++)if(profile.owned(id)&&profile.deckSlot(id)<0){
                 float xx=29+(n%4)*86,yy=y+71+(n/4)*(cellH+2);
                 panel(c,xx,yy,80,cellH,6,0xff244653,CardCatalog.ALL[id].rarity.color);
@@ -917,7 +1114,7 @@ public final class CubeClashView extends View {
             }
         }
         int slot=profile.deckSlot(selectedCard);
-        String status=!notice.isEmpty()?notice:slot>=0?"Im Deck · Platz "+(slot+1):owned?"Nicht im Deck":"Nicht freigeschaltet";
+        String status=!notice.isEmpty()?notice:slot>=0?"Im Deck · Platz "+(slot+1):owned?"Nicht im Deck":!profile.cardAvailable(selectedCard)?"Erhältlich ab Waldlichtung":"Noch nicht erhalten";
         text(c,status,200,footerY-8,12,slot>=0||!notice.isEmpty()?MINT:MUTED,bold,Paint.Align.CENTER);
         actionButton(c,25,footerY,169,42,"Upgrade",OPEN_UPGRADE,true,0xff80612b,GOLD);
         boolean deckEnabled=owned&&(slot>=0||profile.deckCount()<10);
@@ -1062,8 +1259,10 @@ public final class CubeClashView extends View {
         // Original sign beneath the floating collectible arena model.
         panel(c,47,y,306,65,11,0xf0232d55,0xffcba75d);
         line(c,66,y+4,334,y+4,2,0xfff7ce75);
-        text(c,"STADION",WIDTH/2,y+20,11,0xfff5ce78,heavy,Paint.Align.CENTER);
-        outlined(c,"Ausbildungs Lager",WIDTH/2,y+48,23,WHITE,0xff101d37,2.2f,heavy,Paint.Align.CENTER);
+        text(c,profile.forestUnlocked()?"STAGE 1 · WALD":"STAGE · TRAINING",WIDTH/2,y+17,10,0xfff5ce78,heavy,Paint.Align.CENTER);
+        outlined(c,profile.stageName(),WIDTH/2,y+39,22,WHITE,0xff101d37,2.0f,heavy,Paint.Align.CENTER);
+        String ptext=profile.victoryPoints+" SP"+(profile.forestUnlocked()?"":" / 250");
+        text(c,ptext+"  ·  Stage-Pfad ›",200,y+56,12,0xffefcf81,bold,Paint.Align.CENTER);
     }
     private void battle(Canvas c,float y,float t) {
         // The narrow main action leaves the left and right sides free.

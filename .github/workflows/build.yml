@@ -34,30 +34,32 @@ jobs:
           test -s app/src/main/res/drawable-nodpi/lobby_world.webp
           test -s app/src/main/res/drawable-nodpi/loading_scene.webp
           test -s app/src/main/res/drawable-nodpi/training_arena.webp
-          for name in holzpfahl funken rekrut speer hammer bogen heiler golem segel drohnen puppe barrikade; do
+          test -s app/src/main/res/drawable-nodpi/forest_arena.webp
+          for name in holzpfahl funken rekrut speer hammer bogen heiler golem segel drohnen puppe barrikade waldhueter mooswacht dornenwirbel waldturm; do
             test -s "app/src/main/res/drawable-nodpi/card_${name}.webp"
           done
-      - name: Test deck-dependent essence model
+      - name: Test stage and deck-dependent essence models
         run: |
           mkdir -p /tmp/cube-essence-test
-          javac -d /tmp/cube-essence-test app/src/main/java/com/cubeclash/game/BattleEssence.java .github/scripts/BattleEssenceTest.java
+          javac -d /tmp/cube-essence-test app/src/main/java/com/cubeclash/game/BattleEssence.java app/src/main/java/com/cubeclash/game/StageProgress.java .github/scripts/BattleEssenceTest.java .github/scripts/StageProgressTest.java
           java -cp /tmp/cube-essence-test com.cubeclash.game.BattleEssenceTest
+          java -cp /tmp/cube-essence-test com.cubeclash.game.StageProgressTest
       - name: Build APK
         run: |
           gradle :app:assembleDebug --no-daemon
-          cp app/build/outputs/apk/debug/app-debug.apk CubeClash-0.5.1-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk CubeClash-0.6.0-debug.apk
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: CubeClash-Android-0.5.1
-          path: CubeClash-0.5.1-debug.apk
+          name: CubeClash-Android-0.6.0
+          path: CubeClash-0.6.0-debug.apk
           if-no-files-found: error
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Verify decks, filters, essence and development settings on Android
+      - name: Verify deck essence, stage rewards and development isolation on Android
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -71,6 +73,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: CubeClash-UI-Test-0.5.1
+          name: CubeClash-UI-Test-0.6.0
           path: smoke-results/
           if-no-files-found: ignore
