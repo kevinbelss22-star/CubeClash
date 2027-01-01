@@ -29,27 +29,27 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Restore original game artwork
+      - name: Verify original voxel artwork
         run: |
-          mkdir -p app/src/main/res/drawable-nodpi
-          unzip -p CubeClash-Android-0.1.0-Source.zip app/src/main/res/drawable-nodpi/training_camp.png > app/src/main/res/drawable-nodpi/training_camp.png
-          test -s app/src/main/res/drawable-nodpi/training_camp.png
+          test -s app/src/main/res/drawable-nodpi/lobby_world.webp
+          test -s app/src/main/res/drawable-nodpi/loading_scene.webp
+          test -s app/src/main/res/drawable-nodpi/training_arena.webp
       - name: Build APK
         run: |
           gradle :app:assembleDebug --no-daemon
-          cp app/build/outputs/apk/debug/app-debug.apk CubeClash-0.1.1-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk CubeClash-0.2.0-debug.apk
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: CubeClash-Android-0.1.1
-          path: CubeClash-0.1.1-debug.apk
+          name: CubeClash-Android-0.2.0
+          path: CubeClash-0.2.0-debug.apk
           if-no-files-found: error
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Verify app starts on Android
+      - name: Verify startup and animated navigation on Android
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -63,6 +63,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: CubeClash-Startup-Test
+          name: CubeClash-UI-Test-0.2.0
           path: smoke-results/
           if-no-files-found: ignore

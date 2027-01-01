@@ -15,10 +15,12 @@ import android.os.SystemClock;
 import android.util.Log;
 import android.view.DisplayCutout;
 import android.view.View;
+import android.view.MotionEvent;
 import android.view.WindowInsets;
 
 import java.util.Arrays;
 import java.util.Random;
+import java.util.Locale;
 
 /**
  * Die beiden nativen Spielbildschirme. Das Koordinatensystem nutzt eine feste
@@ -30,6 +32,8 @@ public final class CubeClashView extends View {
     private static final long LOAD_MS = 3800L;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Bitmap world;
+    private final Bitmap splashArt;
+    private final Bitmap arenaArt;
     private final PlayerProfile profile = new PlayerProfile();
     private final Typeface heavy = Typeface.create("sans-serif-black", Typeface.BOLD);
     private final Typeface bold = Typeface.create("sans-serif-condensed", Typeface.BOLD);
@@ -38,6 +42,13 @@ public final class CubeClashView extends View {
     private final float[][] sparks = new float[44][5];
     private boolean loading = true;
     private boolean renderFailed;
+    private static final int HOME = 0, CARDS = 1;
+    private static final long SWITCH_MS = 320L;
+    private int page = HOME, previousPage = HOME;
+    private long switchStarted;
+    private boolean switching;
+    private float downX, downY;
+    private boolean touchCancelled;
     private float h;
     private float topSafe, bottomSafe;
 
@@ -50,12 +61,15 @@ public final class CubeClashView extends View {
     public CubeClashView(Context context) {
         super(context);
         setFocusable(true);
+        setClickable(true);
         // The activity uses a software Canvas, avoiding an extra offscreen layer.
         setContentDescription("Cube Clash wird geladen.");
         BitmapFactory.Options options = new BitmapFactory.Options();
         options.inPreferredConfig = Bitmap.Config.ARGB_8888;
         options.inScaled = false;
-        world = BitmapFactory.decodeResource(getResources(), R.drawable.training_camp, options);
+        world = BitmapFactory.decodeResource(getResources(), R.drawable.lobby_world, options);
+        splashArt = BitmapFactory.decodeResource(getResources(), R.drawable.loading_scene, options);
+        arenaArt = BitmapFactory.decodeResource(getResources(), R.drawable.training_arena, options);
         Random random = new Random(217);
         for (float[] s : sparks) {
             s[0] = random.nextFloat() * WIDTH;
@@ -102,92 +116,239 @@ public final class CubeClashView extends View {
         float progress = Math.min(1f, (SystemClock.uptimeMillis() - started) / (float) LOAD_MS);
         if (loading && progress >= 1f) {
             loading = false;
-            post(() -> setContentDescription("Cube Clash. Level " + profile.level + ", " + profile.xp + " von " +
-                profile.xpRequired + " XP, " + profile.gold + " Gold, " + profile.rubies +
-                " Rubine. Spieler, " + profile.wins + " Siege. Banner. Stadion Ausbildungs Lager. " +
-                "Kämpfen. Start ausgewählt. Karten, Clans, Shop, Profil und Einstellungen sind noch ohne Funktion."));
+            announcePage();
         }
         canvas.save();
         canvas.scale(scale, scale);
         if (loading) {
             drawLoading(canvas, elapsed, progress);
         } else {
-            drawLobby(canvas);
+            drawLobby(canvas, elapsed);
         }
         canvas.restore();
-        // Das Menü ist statisch, somit arbeitet die Render-Schleife nur beim Laden.
-        if (loading) postInvalidateOnAnimation();
+        // 24 fps for ambient animation; transitions/loading use frame callbacks.
+        if (isShown() && getWindowVisibility() == View.VISIBLE) {
+            if (loading || switching) postInvalidateOnAnimation();
+            else postInvalidateDelayed(page == HOME ? 42 : 100);
+        }
     }
 
-    private void drawLobby(Canvas c) {
-        background(c, false, 0);
-        gradientRect(c, 0, 0, WIDTH, Math.min(240, h * .31f), 0xef071725, 0x00071725);
-        gradientRect(c, 0, h - 300, WIDTH, h, 0x00071119, 0xff07131e);
-        float y = Math.max(19, topSafe + 10);
-        // Ressourcen ganz oben: Level, XP, Gold, Rubine.
-        level(c, 14, y, 46, 48);
-        xp(c, 66, y, 105, 48);
-        currency(c, 177, y, 101, 48, true, profile.gold);
-        currency(c, 284, y, 102, 48, false, profile.rubies);
-        profile(c, y+62);
+    private float headerY() { return Math.max(19, topSafe + 10); }
+    private float navY() { return h - Math.max(0, bottomSafe) - 83; }
 
-        float navY = h - Math.max(0, bottomSafe) - 78;
-        float battleY = navY - 83;
-        float arenaY = battleY - 83;
-        arena(c, arenaY);
-        battle(c, battleY);
-        nav(c, navY);
+    @Override protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (visibility == View.VISIBLE) invalidate();
+    }
+
+    @Override public boolean onTouchEvent(MotionEvent event) {
+        if (loading || renderFailed || getWidth() == 0) return true;
+        float scale = getWidth() / WIDTH;
+        float x = event.getX() / scale, y = event.getY() / scale;
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                downX = x; downY = y; touchCancelled = false;
+                return true;
+            case MotionEvent.ACTION_CANCEL:
+                touchCancelled = true;
+                return true;
+            case MotionEvent.ACTION_UP:
+                if (touchCancelled) return true;
+                float dx = x - downX, dy = y - downY;
+                if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.25f
+                        && downY < navY() && downY > headerY() + 55) {
+                    if (dx < 0 && page == HOME) selectPage(CARDS);
+                    else if (dx > 0 && page == CARDS) selectPage(HOME);
+                    return true;
+                }
+                if (Math.abs(dx) < 20 && Math.abs(dy) < 20 && y >= navY() - 3) {
+                    int tab = Math.max(0, Math.min(4, (int) (x / 80)));
+                    if (tab == 0) selectPage(HOME);
+                    else if (tab == 1) selectPage(CARDS);
+                    performClick();
+                }
+                return true;
+            default: return true;
+        }
+    }
+
+    @Override public boolean performClick() {
+        super.performClick();
+        return true;
+    }
+
+    private void selectPage(int target) {
+        if (target == page || switching) return;
+        previousPage = page;
+        page = target;
+        switchStarted = SystemClock.uptimeMillis();
+        switching = true;
+        announcePage();
+        invalidate();
+    }
+
+    private void announcePage() {
+        final String description = page == HOME
+                ? "Cube Clash. Start. Level " + profile.level + ", " + profile.xp + " von " + profile.xpRequired
+                    + " XP. " + profile.gold + " Gold und " + profile.rubies + " Rubine. "
+                    + profile.name + ", " + profile.wins + " Siege, Banner, Ausbildungs Lager, Kämpfen."
+                : "Cube Clash. Karten. Deck, null von acht Plätzen. Sammlung, null Karten.";
+        Log.i("CubeClash", page == HOME ? "Screen: HOME" : "Screen: CARDS");
+        post(() -> setContentDescription(description));
+    }
+
+    private void drawLobby(Canvas c, float time) {
+        background(c, false, time);
+        gradientRect(c,0,0,WIDTH,Math.min(218,h*.32f),0xda080f3a,0x00050e2f);
+        gradientRect(c,0,h-260,WIDTH,h,0x00061129,0xfa0b1640);
+        ambient(c,time,false);
+
+        float y = headerY();
+        float nav = navY();
+        // Pages slide under a persistent resource bar and navigation bar.
+        c.save();
+        c.clipRect(0,y+54,WIDTH,nav-2);
+        if (switching) {
+            float t = Math.min(1f,(SystemClock.uptimeMillis()-switchStarted)/(float) SWITCH_MS);
+            float e = 1f-(float)Math.pow(1-t,3);
+            int direction = page > previousPage ? 1 : -1;
+            c.save(); c.translate(-direction*WIDTH*e,0);
+            drawPage(c,previousPage,y,nav,time); c.restore();
+            c.save(); c.translate(direction*WIDTH*(1-e),0);
+            drawPage(c,page,y,nav,time); c.restore();
+            if(t >= 1f) switching=false;
+        } else drawPage(c,page,y,nav,time);
+        c.restore();
+
+        // Ressourcen immer oben in der gewünschten Reihenfolge.
+        level(c,14,y,46,48);
+        xp(c,66,y,105,48);
+        currency(c,177,y,101,48,true,profile.gold);
+        currency(c,284,y,102,48,false,profile.rubies);
+        nav(c,nav);
+    }
+
+    private void drawPage(Canvas c,int current,float y,float nav,float time) {
+        if(current==CARDS) {
+            cardsPage(c,y+63,nav,time);
+            return;
+        }
+        profile(c,y+62);
+        float battleY=nav-89;
+        float plaqueY=battleY-79;
+        drawArenaModel(c,y+156,plaqueY,time);
+        arena(c,plaqueY);
+        battle(c,battleY,time);
     }
 
     private void background(Canvas c, boolean splash, float elapsed) {
-        fill(c, 0, 0, WIDTH, h, INK);
-        if (world == null) return;
-        float s = Math.max(WIDTH/world.getWidth(), h/world.getHeight());
-        if (splash) s *= 1.07f + 0.008f*(float)Math.sin(elapsed*.9f);
-        float w=world.getWidth()*s, hh=world.getHeight()*s;
-        float l=(WIDTH-w)*.55f;
-        float t=(h-hh)*.50f;
+        fill(c,0,0,WIDTH,h,0xff101c45);
+        Bitmap art=splash?splashArt:world;
+        if(art==null) return;
+        float s=Math.max(WIDTH/art.getWidth(),h/art.getHeight());
+        if(splash) s*=1.025f+0.006f*(float)Math.sin(elapsed*.8f);
+        float w=art.getWidth()*s, hh=art.getHeight()*s;
+        float l=(WIDTH-w)*.5f, t=(h-hh)*.48f;
         color(0xffffffff);
-        c.drawBitmap(world, null, new RectF(l,t,l+w,t+hh), p);
+        c.drawBitmap(art,null,new RectF(l,t,l+w,t+hh),p);
         if(splash) {
-            fill(c,0,0,WIDTH,h,0x99051522);
-            gradientRect(c,0,0,WIDTH,h*.70f,0xae051321,0x00102538);
-            gradientRect(c,0,h*.48f,WIDTH,h,0x00091c2f,0xff07141e);
+            gradientRect(c,0,0,WIDTH,h*.36f,0xaf071335,0x00070c28);
+            gradientRect(c,0,h*.72f,WIDTH,h,0x00152040,0xff0a1028);
+        } else {
+            fill(c,0,0,WIDTH,h,0x20132150);
         }
     }
 
-    private void drawLoading(Canvas c, float t, float progress) {
-        background(c,true,t);
-        for(float[] s : sparks) {
+    private void ambient(Canvas c,float t,boolean splash) {
+        int count=splash?sparks.length:22;
+        for(int i=0;i<count;i++) {
+            float[] s=sparks[i];
             float x=s[0]+(float)Math.sin(t*.65f+s[4])*13;
-            float y=h-((s[1]*h+t*s[2])%h);
-            int alpha=(int)(70+100*(.5+.5*Math.sin(t*2+s[4])));
-            int shade=s[3]>3?GOLD:MINT;
-            square(c,x,y,s[3],(alpha<<24)|(shade&0xffffff),t*25+s[4]*30);
+            float yy=h-((s[1]*h+t*s[2]*.7f)%h);
+            int alpha=(int)((splash?80:34)+(splash?105:65)*(.5+.5*Math.sin(t*1.6+s[4])));
+            int shade=i%3==0?GOLD:MINT;
+            square(c,x,yy,s[3]*(splash?.8f:.55f),(alpha<<24)|(shade&0xffffff),t*13+s[4]*30);
         }
-        float cy=h*.30f + 8*(float)Math.sin(t*2.5);
-        // Leuchtender, rotierender Würfel und einzelne Voxelpartikel.
-        for(int i=6;i>=1;i--) circle(c, WIDTH/2, cy, 38+i*13, ((7-i)*5<<24)|0x2adad0);
-        c.save(); c.translate(WIDTH/2,cy);
-        drawRotatingCube(c,t*1.55f,55);
-        c.restore();
-        outlined(c,"CUBE",WIDTH/2,cy+110,61,WHITE,0xff061d2b,6,heavy,Paint.Align.CENTER);
-        outlined(c,"CLASH",WIDTH/2,cy+158,53,GOLD,0xff061d2b,6,heavy,Paint.Align.CENTER);
-        line(c,112,cy+176,288,cy+176,1.7f,0x7770f5d0);
+    }
 
-        float barY=Math.min(h-Math.max(bottomSafe+74,96),h*.80f);
-        text(c, "Spiel wird geladen", WIDTH/2, barY-24, 15, WHITE, bold, Paint.Align.CENTER);
-        panel(c,44,barY,312,21,6,0xff152837,0xff537383);
+    private void drawLoading(Canvas c,float t,float progress) {
+        background(c,true,t);
+        ambient(c,t,true);
+        float logoY=Math.max(topSafe+62,h*.117f)+2*(float)Math.sin(t*2.6);
+        // Original block emblem, with dimensional letters and warm highlights.
+        c.save(); c.translate(66,logoY+5);
+        drawRotatingCube(c,t*1.5f,35);
+        c.restore();
+        logoText(c,"CUBE",225,logoY+9,57,0xffe6f9ff);
+        logoText(c,"CLASH",225,logoY+59,49,0xffffce59);
+        line(c,131,logoY+72,321,logoY+72,2,0xa070f5d0);
+        float barY=h-Math.max(bottomSafe+65,75);
+        outlined(c,"Spiel wird geladen",WIDTH/2,barY-19,16,WHITE,0xff081529,3,heavy,Paint.Align.CENTER);
+        panel(c,26,barY,348,24,7,0xff132b51,0xffa0dbfa);
         float q=progress*progress*(3-2*progress);
-        float bw=300*q;
-        if (bw>0.5f) {
+        float bw=336*q;
+        if(bw>.5f) {
             color(MINT);
-            p.setShader(new LinearGradient(50,0,350,0,0xff2bafb1,0xff8effd8,Shader.TileMode.CLAMP));
-            c.drawRoundRect(new RectF(50,barY+5,50+bw,barY+16),3,3,p);
+            p.setShader(new LinearGradient(32,0,368,0,0xff398fff,0xff71f5d6,Shader.TileMode.CLAMP));
+            c.drawRoundRect(new RectF(32,barY+5,32+bw,barY+19),4,4,p);
             p.setShader(null);
-            if(bw>14) line(c,52,barY+6,48+bw,barY+6,1.5f,0xa0e8fff5);
+            if(bw>14) line(c,36,barY+6,30+bw,barY+6,1.5f,0xc0e8fff5);
         }
-        text(c,Math.min(100,(int)(q*100))+" %",WIDTH/2,barY+44,14,MUTED,bold,Paint.Align.CENTER);
+        outlined(c,Math.min(100,(int)(q*100))+" %",WIDTH/2,barY+46,16,WHITE,INK,2.4f,heavy,Paint.Align.CENTER);
+    }
+    private void logoText(Canvas c,String name,float x,float y,float size,int ink) {
+        outlined(c,name,x,y+5,size,0xff513e8a,0xff0c163a,8,heavy,Paint.Align.CENTER);
+        outlined(c,name,x,y,size,ink,0xff101c3a,5,heavy,Paint.Align.CENTER);
+    }
+
+    private void drawArenaModel(Canvas c,float top,float bottom,float time) {
+        float available=Math.max(110,bottom-top);
+        float size=Math.min(376,available-3);
+        float y=top+(available-size)/2+4*(float)Math.sin(time*1.6);
+        // Low-opacity floating pedestal shadow and a subtle ambient halo.
+        color(0x59232a55);
+        c.drawOval(new RectF(65,bottom-39,335,bottom+1),p);
+        color(0x4035d8ca);
+        c.drawOval(new RectF(105,bottom-23,295,bottom-5),p);
+        if(arenaArt!=null) {
+            float s=Math.min(size/arenaArt.getWidth(),size/arenaArt.getHeight());
+            float aw=arenaArt.getWidth()*s, ah=arenaArt.getHeight()*s;
+            float left=(WIDTH-aw)/2, yy=y+(size-ah)/2;
+            color(0xffffffff);
+            c.drawBitmap(arenaArt,null,new RectF(left,yy,left+aw,yy+ah),p);
+        } else {
+            isoCube(c,WIDTH/2,top+available/2,Math.min(size/3,58),0xff8ad666,0xff806442,0xff586c88);
+        }
+    }
+
+    private void cardsPage(Canvas c,float y,float nav,float time) {
+        float deckTop=y+81;
+        float deckBottom=Math.min(deckTop+251,nav-130);
+        panel(c,15,y,370,64,9,0xf21d326a,0xff7bafff);
+        cardsIcon(c,44,y+30,20,0xffc7d7ff);
+        outlined(c,"KARTEN",76,y+39,27,WHITE,0xff101d45,2.6f,heavy,Paint.Align.LEFT);
+        text(c,"DECK",28,deckTop+23,16,0xfffddc8a,heavy,Paint.Align.LEFT);
+        text(c,"0 / 8",372,deckTop+23,15,MUTED,bold,Paint.Align.RIGHT);
+        float slotTop=deckTop+35;
+        float slotH=Math.max(45,Math.min(100,(deckBottom-slotTop-14)/2));
+        for(int i=0;i<8;i++){
+            int col=i%4,row=i/4;float x=24+col*90, yy=slotTop+row*(slotH+9);
+            panel(c,x,yy,82,slotH,8,0xe3162859,0xff536caa);
+            line(c,x+12,yy+7,x+70,yy+7,1.2f,0x44c0e0ff);
+            float midX=x+41,midY=yy+slotH*.5f;
+            // Deliberately empty slots; the user will define the first cards next.
+            line(c,midX-9,midY,midX+9,midY,2.5f,0xff778db5);
+            line(c,midX,midY-9,midX,midY+9,2.5f,0xff778db5);
+        }
+        float collectionY=slotTop+2*(slotH+9)+12;
+        float collectionH=Math.max(52,nav-collectionY-15);
+        panel(c,15,collectionY,370,collectionH,9,0xf2172852,0xff6583bb);
+        text(c,"SAMMLUNG",30,collectionY+27,15,GOLD,heavy,Paint.Align.LEFT);
+        text(c,"0 Karten",370,collectionY+27,14,MUTED,bold,Paint.Align.RIGHT);
+        if(collectionH>75){
+            line(c,30,collectionY+38,370,collectionY+38,1.2f,0xff435882);
+            text(c,"Noch keine Karten",WIDTH/2,collectionY+69,16,0xffc6d9f4,bold,Paint.Align.CENTER);
+        }
     }
 
     private void drawRotatingCube(Canvas c,float angle,float radius) {
@@ -222,13 +383,13 @@ public final class CubeClashView extends View {
     private float depth(float[][] v,int[] face){float d=0;for(int i:face)d+=v[i][2];return d/4;}
 
     private void level(Canvas c,float x,float y,float w,float hh) {
-        panel(c,x,y,w,hh,7,0xff16354c,0xff6a91ac);
-        poly(c,new float[]{x+5,y+5,x+w-5,y+5,x+w-5,y+hh-11,x+w/2,y+hh-3,x+5,y+hh-11},0xff224d66);
+        panel(c,x,y,w,hh,7,0xff273f76,0xff97c6ff);
+        poly(c,new float[]{x+5,y+5,x+w-5,y+5,x+w-5,y+hh-11,x+w/2,y+hh-3,x+5,y+hh-11},0xff405d9e);
         text(c,"LVL",x+w/2,y+15,9,0xffb3e1ef,bold,Paint.Align.CENTER);
         outlined(c,String.valueOf(profile.level),x+w/2,y+36,23,WHITE,INK,2.4f,heavy,Paint.Align.CENTER);
     }
     private void xp(Canvas c,float x,float y,float w,float hh) {
-        panel(c,x,y,w,hh,7,0xf21a3649,0xff4b6c81);
+        panel(c,x,y,w,hh,7,0xf21a2d68,0xff7098e0);
         text(c,"XP",x+9,y+15,11,MINT,bold,Paint.Align.LEFT);
         text(c,profile.xp+"/"+profile.xpRequired,x+w-8,y+15,10,WHITE,bold,Paint.Align.RIGHT);
         round(c,x+8,y+24,x+w-8,y+39,4,0xff071c2a);
@@ -238,72 +399,82 @@ public final class CubeClashView extends View {
         for(int i=1;i<=3;i++)line(c,x+10+(w-20)*i/4,y+29,x+10+(w-20)*i/4,y+34,1,0xff27495d);
     }
     private void currency(Canvas c,float x,float y,float w,float hh,boolean gold,int amount) {
-        panel(c,x,y,w,hh,7,0xf21a3649,0xff4b6c81);
+        panel(c,x,y,w,hh,7,0xf21a2d68,0xff7098e0);
         if(gold) coin(c,x+20,y+24,12); else ruby(c,x+20,y+24,12);
         text(c,gold?"GOLD":"RUBINE",x+37,y+16,10,MUTED,bold,Paint.Align.LEFT);
-        text(c,String.valueOf(amount),x+37,y+37,20,WHITE,heavy,Paint.Align.LEFT);
+        outlined(c,String.format(Locale.GERMANY,"%,d",amount),x+36,y+37,amount>9999?16:19,WHITE,0xff0c183d,1.8f,heavy,Paint.Align.LEFT);
     }
     private void profile(Canvas c,float y) {
-        panel(c,14,y,372,89,10,0xf3122d40,0xff5c798a);
+        panel(c,14,y,372,89,10,0xf2253770,0xff759fff);
         // Eigener kubischer Avatar, Spielername und Sieg-Kronen.
-        round(c,22,y+10,84,y+79,7,0xff233f52);
+        panel(c,22,y+10,62,69,7,0xff3d5499,0xffafc6ff);
         isoCube(c,53,y+42,19,0xfff5d177,0xff38d4c3,0xff116b85);
-        text(c,profile.name,96,y+30,22,WHITE,heavy,Paint.Align.LEFT);
+        outlined(c,profile.name,96,y+30,22,WHITE,0xff14234d,2.2f,heavy,Paint.Align.LEFT);
         crown(c,108,y+56,13);
         text(c,profile.wins+" Siege",126,y+62,14,0xfffce0a7,bold,Paint.Align.LEFT);
-        line(c,232,y+12,232,y+77,1.2f,0xff466575);
+        line(c,232,y+12,232,y+77,1.2f,0xff6984bf);
         banner(c,271,y+35,20);
         text(c,"BANNER",271,y+73,10,MUTED,bold,Paint.Align.CENTER);
-        line(c,309,y+12,309,y+77,1.2f,0xff466575);
-        panel(c,321,y+25,50,45,7,0xff25475c,0xff698795);
+        line(c,309,y+12,309,y+77,1.2f,0xff6984bf);
+        panel(c,321,y+25,50,45,7,0xff415d98,0xffa9c5ff);
         gear(c,346,y+47,13);
     }
     private void arena(Canvas c,float y) {
-        // Das Stadion ist eine eigenständige Beschilderung auf der Voxel-Landschaft.
-        panel(c,34,y,332,70,10,0xf0182e3b,0xffb69b54);
-        line(c,52,y+4,348,y+4,1.5f,0xfff7ce75);
-        fort(c,67,y+37,19,GOLD);
-        text(c,"STADION",99,y+23,11,0xfff0cc78,bold,Paint.Align.LEFT);
-        text(c,"Ausbildungs Lager",99,y+50,23,WHITE,heavy,Paint.Align.LEFT);
+        // Original sign beneath the floating collectible arena model.
+        panel(c,47,y,306,65,11,0xf0232d55,0xffcba75d);
+        line(c,66,y+4,334,y+4,2,0xfff7ce75);
+        text(c,"STADION",WIDTH/2,y+20,11,0xfff5ce78,heavy,Paint.Align.CENTER);
+        outlined(c,"Ausbildungs Lager",WIDTH/2,y+48,23,WHITE,0xff101d37,2.2f,heavy,Paint.Align.CENTER);
     }
-    private void battle(Canvas c,float y) {
-        Path shadow=chamfer(37,y+6,326,64,10);
-        color(0xff563719);c.drawPath(shadow,p);
-        Path button=chamfer(37,y,326,64,10);
+    private void battle(Canvas c,float y,float t) {
+        // The narrow main action leaves the left and right sides free.
+        Path shadow=chamfer(96,y+7,208,60,11);
+        color(0xff7b451c);c.drawPath(shadow,p);
+        Path button=chamfer(96,y,208,60,11);
         color(GOLD);
-        p.setShader(new LinearGradient(0,y,0,y+64,0xffffe490,0xffe6a93d,Shader.TileMode.CLAMP));
+        p.setShader(new LinearGradient(0,y,0,y+60,0xffffe894,0xffe8a743,Shader.TileMode.CLAMP));
         c.drawPath(button,p);p.setShader(null);
-        stroke(c,button,0xfffff1b1,2.0f);
-        Path inset=chamfer(43,y+5,314,50,7);
-        stroke(c,inset,0x75fff9cb,1.4f);
-        line(c,48,y+60,350,y+60,2,0xffb07525);
-        swords(c,104,y+32,20,0xff263a46);
-        text(c,"KÄMPFEN",215,y+40,28,0xff172c38,heavy,Paint.Align.CENTER);
+        stroke(c,button,0xfffff1b1,2.4f);
+        Path inset=chamfer(102,y+5,196,48,8);
+        stroke(c,inset,0x90fff9cb,1.5f);
+        line(c,108,y+56,292,y+56,2,0xffa56b20);
+        swords(c,127,y+30,15,0xff49353a);
+        outlined(c,"KÄMPFEN",214,y+39,24,WHITE,0xff80501e,2.6f,heavy,Paint.Align.CENTER);
+        float pulse=(float)(.5+.5*Math.sin(t*2.15f));
+        line(c,115,y+5,285,y+5,1.9f,((int)(85+60*pulse)<<24)|0x00fff7c0);
     }
     private void nav(Canvas c,float y) {
-        fill(c,0,y+9,WIDTH,h,0xff0b1c28);
-        line(c,0,y+8,WIDTH,y+8,2,0xff567784);
-        String[] names={"Start","Karten","Clans","Shop","Profil"};
+        gradientRect(c,0,y+7,WIDTH,h,0xff22396e,0xff111932);
+        line(c,0,y+7,WIDTH,y+7,3,0xff7ea8db);
+        String[] names={"Start","Karten","Clans","Shop","Event"};
         for(int i=0;i<5;i++){
             float x=8+i*78;
-            if(i==0){
-                panel(c,x,y-2,72,72,9,0xff24565b,0xff79ffe0);
-                line(c,x+13,y+1,x+59,y+1,2,0xffa4ffe9);
-            }else{
-                round(c,x,y+13,x+72,y+69,5,0xff122939);
-                if(i<4) line(c,x+75,y+23,x+75,y+62,1,0xff284050);
+            boolean selected=i==page;
+            if(selected){
+                panel(c,x,y-4,72,76,10,0xff406fa9,0xffa3ffdf);
+                line(c,x+13,y,x+59,y,2,0xffcbfff1);
+            } else {
+                panel(c,x,y+11,72,61,8,0xff293a69,0xff5672a6);
             }
-            int ink=i==0?MINT:0xff91aeba;
-            float cy=y+28;
+            int ink=selected?0xff93ffe2:0xffbfd3f2;
+            float cy=y+(selected?26:30);
             switch(i){
                 case 0: homeIcon(c,x+36,cy,17,ink);break;
                 case 1: cardsIcon(c,x+36,cy,17,ink);break;
                 case 2: shieldIcon(c,x+36,cy,16,ink);break;
                 case 3: shopIcon(c,x+36,cy,16,ink);break;
-                case 4: personIcon(c,x+36,cy,16,ink);break;
+                case 4: eventIcon(c,x+36,cy,16,ink);break;
             }
-            text(c,names[i],x+36,y+60,13,i==0?WHITE:MUTED,bold,Paint.Align.CENTER);
+            outlined(c,names[i],x+36,y+62,13,selected?WHITE:MUTED,0xff122042,1.3f,bold,Paint.Align.CENTER);
         }
+    }
+    private void eventIcon(Canvas c,float x,float y,float r,int ink) {
+        // A little voxel calendar with a festival star, not a profile.
+        panel(c,x-r*.86f,y-r*.65f,r*1.72f,r*1.42f,3,0xff647db4,ink);
+        fill(c,x-r*.52f,y-r*.95f,x-r*.25f,y-r*.3f,ink);
+        fill(c,x+r*.25f,y-r*.95f,x+r*.52f,y-r*.3f,ink);
+        float[] star={x,y-r*.22f,x+r*.18f,y+r*.08f,x+r*.52f,y+r*.13f,x+r*.26f,y+r*.36f,x+r*.33f,y+r*.68f,x,y+r*.52f,x-r*.33f,y+r*.68f,x-r*.26f,y+r*.36f,x-r*.52f,y+r*.13f,x-r*.18f,y+r*.08f};
+        poly(c,star,0xffffcf67);
     }
 
     // Originale, pixelig-kantige Vektor-Icons – keine übernommenen Spielgrafiken.
@@ -392,10 +563,10 @@ public final class CubeClashView extends View {
         return path(new float[]{x+a,y,x+w-a,y,x+w,y+a,x+w,y+hh-a,x+w-a,y+hh,x+a,y+hh,x,y+hh-a,x,y+a});
     }
     private void panel(Canvas c,float x,float y,float w,float hh,float a,int base,int edge) {
-        color(0x9a030c14);c.drawPath(chamfer(x,y+3,w,hh,a),p);
+        color(0xba070c28);c.drawPath(chamfer(x,y+4,w,hh,a),p);
         Path box=chamfer(x,y,w,hh,a);
-        color(base);c.drawPath(box,p);stroke(c,box,edge,1.5f);
-        line(c,x+a+2,y+2,x+w-a-2,y+2,1.2f,0x55ffffff);
+        color(base);c.drawPath(box,p);stroke(c,box,edge,2.0f);
+        line(c,x+a+2,y+2,x+w-a-2,y+2,1.5f,0x72ffffff);
     }
     private void color(int col){p.setShader(null);p.setStyle(Paint.Style.FILL);p.setColor(col);}
     private void fill(Canvas c,float l,float t,float r,float b,int col){color(col);c.drawRect(l,t,r,b,p);}
