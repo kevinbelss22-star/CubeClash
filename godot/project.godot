@@ -26,3 +26,5 @@ renderer/rendering_method.mobile="gl_compatibility"
 textures/default_filters/use_nearest_mipmap_filter=false
 textures/default_filters/anisotropic_filtering_level=2
 environment/defaults/default_clear_color=Color(0.035,0.07,0.10,1)
+
+textures/vram_compression/import_etc2_astc=true
