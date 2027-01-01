@@ -27,8 +27,12 @@ final class PlayerProfile {
         for(int i=0;i<CardCatalog.ALL.length;i++){
             CardCatalog.Card card=CardCatalog.ALL[i];
             levels[i]=Math.max(0,Math.min(MAX_LEVEL,preferences.getInt("level_"+card.id,card.starter?1:0)));
+            // Development unlocks the complete catalog, including existing test saves.
+            // Never reset the level/essence of already-owned cards.
+            boolean newlyUnlocked=development&&levels[i]==0;
+            if(newlyUnlocked)levels[i]=1;
             // Replace the previous temporary 12-copy allowance only on migration.
-            essence[i]=levels[i]==0?0:migrate?START_ESSENCE:Math.max(0,preferences.getInt("essence_"+card.id,START_ESSENCE));
+            essence[i]=levels[i]==0?0:(migrate||newlyUnlocked)?START_ESSENCE:Math.max(0,preferences.getInt("essence_"+card.id,START_ESSENCE));
             initial.putInt("level_"+card.id,levels[i]).putInt("essence_"+card.id,essence[i]);
         }
         boolean[] seen=new boolean[levels.length];

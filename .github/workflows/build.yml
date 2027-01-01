@@ -40,12 +40,12 @@ jobs:
       - name: Build APK
         run: |
           gradle :app:assembleDebug --no-daemon
-          cp app/build/outputs/apk/debug/app-debug.apk CubeClash-0.4.0-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk CubeClash-0.4.1-debug.apk
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: CubeClash-Android-0.4.0
-          path: CubeClash-0.4.0-debug.apk
+          name: CubeClash-Android-0.4.1
+          path: CubeClash-0.4.1-debug.apk
           if-no-files-found: error
       - name: Enable KVM
         run: |
@@ -66,6 +66,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: CubeClash-UI-Test-0.4.0
+          name: CubeClash-UI-Test-0.4.1
           path: smoke-results/
           if-no-files-found: ignore

@@ -1,8 +1,13 @@
-# Cube Clash – Android 0.4.0
+# Cube Clash – Android 0.4.1
 
 Eigenständiges natives Android-Spiel im farbenfrohen Voxel-Fantasy-Stil.
 
-## Neu in Version 0.4.0
+## Neu in Version 0.4.1
+- Development schaltet alle zwölf Karten frei; auch bestehende Test-Spielstände erhalten die fehlenden Karten mit Level 1 und einer Kartenessenz. Die Deckbelegung bleibt erhalten; der Startmodus bleibt unverändert.
+- Lebenspunkte pro Einheit werden in der Kartenübersicht und im Werteblatt auf dem aktuellen Level angezeigt. Zauber haben keine eigenen Lebenspunkte.
+- Beschriftungen und Werte werden anhand echter Schriftmetriken in unabhängigen, gepolsterten Textbereichen platziert; Karten-Typ, Seltenheit und LP haben eigene Boxen.
+
+## Vorhanden seit Version 0.4.0
 - Überarbeitete, eigenständige Karten-GUI mit großem Voxel-Artwork, kompakten Infos, zweispaltigen Stat-Kacheln und Fortschrittsanzeige.
 - Startkarten besitzen je **eine** Kartenessenz. Die alte vorläufige Zuteilung wird einmalig auf 1 gesetzt; Level und Guthaben bleiben bei einer kompatiblen Installation erhalten. Gesperrte Karten besitzen 0 Essenz.
 - Deckkarten entfernen, einen bestimmten freien Slot wählen oder freie Slots direkt antippen. Keine Duplikate oder gesperrten Karten. Zehn Slots werden lokal gespeichert.

@@ -26,8 +26,16 @@ prefs cubeclash_profile > smoke-results/normal-initial.xml
 grep -q 'name="essence_holzpfahl" value="1"' smoke-results/normal-initial.xml
 grep -q 'name="gold" value="10000"' smoke-results/normal-initial.xml
 grep -q 'name="rubies" value="250"' smoke-results/normal-initial.xml
+for id in funken golem drohnen barrikade; do
+  grep -q "name=\"level_${id}\" value=\"0\"" smoke-results/normal-initial.xml
+done
 tap 120 "$((h-w*42/400))"
 shot cards
+tap 120 "$((w*255/400))"
+shot unit-health-info
+tap 285 "$((w*449/400))"
+shot unit-health-stats
+back
 tap 45 "$((w*255/400))"
 shot info
 tap 285 "$((w*449/400))"
@@ -56,16 +64,32 @@ shot returned-home
 back
 tap 200 "$((h/2+w*154/400))"
 shot development-home
+prefs cubeclash_development > smoke-results/development-initial.xml
+for id in holzpfahl funken rekrut speer hammer bogen heiler golem segel drohnen puppe barrikade; do
+  grep -q "name=\"level_${id}\" value=\"1\"" smoke-results/development-initial.xml
+  grep -q "name=\"essence_${id}\" value=\"1\"" smoke-results/development-initial.xml
+done
 tap 352 "$((h-w*142/400))"
 shot development-tools
 tap 285 "$((h/2-w*52/400))"
 tap 285 "$((h/2+w*42/400))"
 shot development-added
+back
+tap 120 "$((h-w*42/400))"
+shot dev-all-cards
+tap 279 "$((w*350/400))"
+shot dev-free-slot
+tap 69 "$((h/2-w*95/400))"
+shot dev-unlocked-card-added
+back
+back
+sleep 1
+tap 352 "$((h-w*142/400))"
 prefs cubeclash_development > smoke-results/development.xml
 grep -q 'name="gold" value="20000"' smoke-results/development.xml
 grep -q 'name="rubies" value="500"' smoke-results/development.xml
 grep -q 'name="deck_0" value="0"' smoke-results/development.xml
-grep -q 'name="deck_8" value="-1"' smoke-results/development.xml
+grep -q 'name="deck_8" value="1"' smoke-results/development.xml
 prefs cubeclash_profile > smoke-results/normal-after-dev.xml
 cmp smoke-results/normal-deck.xml smoke-results/normal-after-dev.xml
 tap 200 "$((h/2+w*130/400))"
@@ -93,7 +117,9 @@ if grep -q 'Upgrade success:' smoke-results/navigation.txt; then exit 1; fi
 grep -q 'Mode: START' smoke-results/navigation.txt
 grep -q 'Mode: DEVELOPMENT' smoke-results/navigation.txt
 grep -q 'Stats opened: holzpfahl' smoke-results/navigation.txt
+grep -q 'Stats opened: rekrut' smoke-results/navigation.txt
+grep -q 'Deck added: funken slot 9' smoke-results/navigation.txt
 grep -q 'Deck removed: holzpfahl' smoke-results/navigation.txt
 grep -q 'Deck added: holzpfahl slot 9' smoke-results/navigation.txt
 grep -q 'Development balance: 20000 / 500' smoke-results/navigation.txt
-echo "PASS: modes, 1 essence, blocked upgrade, deck placement and persistence, private test currency, isolated normal save and restart."
+echo "PASS: modes, 1 essence, blocked upgrade, deck placement and persistence, all twelve development cards unlocked, exclusive card placement, private test currency, isolated normal save and restart."

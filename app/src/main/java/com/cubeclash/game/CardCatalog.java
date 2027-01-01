@@ -34,6 +34,7 @@ final class CardCatalog {
         int upgradeGold(int level){return (120+rarity.rank*80)*level*level;}
         String val(int n,int level){return n==0?"—":String.valueOf(scaled(n,level));}
         String decimal(double v){return String.format(Locale.GERMANY,"%.2f",v);}
+        String health(int level){return hp==0?"—":String.format(Locale.GERMANY,"%,d",scaled(hp,level));}
         String[][] stats(int level){
             double damage=scaled(Math.max(area,Math.max(ranged,melee)),level);
             double dps=spell()?damage*spellHits/duration:damage*attackRate;
@@ -41,7 +42,7 @@ final class CardCatalog {
                 {"Flächenschaden / Treffer",val(area,level)},
                 {"Distanzschaden / Treffer",val(ranged,level)},
                 {"Nahkampfschaden / Treffer",val(melee,level)},
-                {"Treffpunkte",val(hp,level)},
+                {"Lebenspunkte je Einheit",health(level)},
                 {"Trefferrate",hitRate+" %"},
                 {"Geschwindigkeit",speed==0?"—":decimal(speed)+" B/s"},
                 {"Schaden/s je Einheit",damage==0?"—":decimal(dps)},

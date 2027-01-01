@@ -7,6 +7,7 @@ import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
@@ -677,7 +678,7 @@ public final class CubeClashView extends View {
         CardCatalog.Card card=CardCatalog.ALL[selectedCard];
         boolean owned=profile.owned(selectedCard);int lv=profile.levels[selectedCard];
         float y=modalY(),bottom=modalBottom(),hh=bottom-y;
-        float heroTop=y+37,heroH=Math.min(242,Math.max(105,hh-455)),heroBottom=heroTop+heroH;
+        float heroTop=y+37,heroH=Math.min(242,Math.max(105,hh-483)),heroBottom=heroTop+heroH;
         panel(c,13,y,374,hh,12,0xff143745,card.rarity.color);
         text(c,overlay==UPGRADE?"KARTE VERBESSERN":"KARTENARCHIV",28,y+25,14,GOLD,heavy,Paint.Align.LEFT);
         closeButton(c,344,y+5);
@@ -693,8 +694,9 @@ public final class CubeClashView extends View {
         outlined(c,owned?"LEVEL "+lv:"LEVEL 1 · VORSCHAU",200,heroBottom-10,13,card.rarity.color,INK,1.7f,heavy,Paint.Align.CENTER);
 
         float metaY=heroBottom+8;
-        propertyBox(c,25,metaY,169,38,"SELTENHEIT",card.rarity.label,card.rarity.color);
-        propertyBox(c,206,metaY,169,38,"KARTENTYP",card.type,WHITE);
+        propertyBox(c,25,metaY,101,38,"SELTENHEIT",card.rarity.label,card.rarity.color);
+        propertyBox(c,132,metaY,132,38,"KARTENTYP",card.type,WHITE);
+        propertyBox(c,270,metaY,105,38,"LEBENSPUNKTE",card.health(Math.max(1,lv)),card.hp>0?MINT:MUTED);
         float essenceY=metaY+46;
         panel(c,25,essenceY,350,28,5,0xff091f2c,0xff53978f);
         text(c,"KARTENESSENZ",34,essenceY+18,11,MUTED,heavy,Paint.Align.LEFT);
@@ -740,13 +742,16 @@ public final class CubeClashView extends View {
             wrap(c,card.role,39,rY+50,322,15,dark,bold,Paint.Align.LEFT,2,18);
         }else{
             String[][] stats=card.stats(Math.max(1,lv));
-            float rowH=(contentH-12)/7f;
+            // Use real font bounds, not guessed baselines; preserve padding above,
+            // below and on both sides of each label/value in every rounded tile.
+            float gap=5,cellW=165,cellH=(contentH-14-6*gap)/7f;
             for(int i=0;i<stats.length;i++){
-                float xx=32+(i%2)*170,yy=bodyY+6+(i/2)*rowH;
-                round(c,xx,yy,xx+166,yy+rowH-3,4,i%4<2?0xffcadbd3:0xffd5e1dc);
-                float size=fitText(stats[i][0],154,Math.min(10.5f,rowH*.35f),bold);
-                text(c,stats[i][0],xx+6,yy+Math.min(12,rowH*.36f),size,sub,bold,Paint.Align.LEFT);
-                text(c,stats[i][1],xx+6,yy+rowH-5,fitText(stats[i][1],154,Math.min(14,rowH*.44f),heavy),dark,heavy,Paint.Align.LEFT);
+                float xx=32+(i%2)*(cellW+6),yy=bodyY+7+(i/2)*(cellH+gap);
+                boolean health=stats[i][0].startsWith("Lebenspunkte");
+                round(c,xx,yy,xx+cellW,yy+cellH,5,health?0xffbadfd0:i%4<2?0xffc7dad2:0xffd4e2db);
+                float pad=Math.min(4,cellH*.09f),split=yy+cellH*.47f;
+                boundedText(c,stats[i][0],xx+8,yy+pad,xx+cellW-8,split-1,11,sub,bold,Paint.Align.LEFT);
+                boundedText(c,stats[i][1],xx+8,split+1,xx+cellW-8,yy+cellH-pad,15,health?0xff175f49:dark,heavy,Paint.Align.LEFT);
             }
         }
         int slot=profile.deckSlot(selectedCard);
@@ -759,8 +764,28 @@ public final class CubeClashView extends View {
 
     private void propertyBox(Canvas c,float x,float y,float w,float hh,String label,String value,int ink){
         panel(c,x,y,w,hh,5,0xff244b55,0xff52888d);
-        text(c,label,x+w/2,y+13,10,MUTED,heavy,Paint.Align.CENTER);
-        text(c,value,x+w/2,y+30,fitText(value,w-12,16,heavy),ink,heavy,Paint.Align.CENTER);
+        boundedText(c,label,x+6,y+4,x+w-6,y+16,10,MUTED,heavy,Paint.Align.CENTER);
+        boundedText(c,value,x+6,y+18,x+w-6,y+hh-4,16,ink,heavy,Paint.Align.CENTER);
+    }
+
+    /** Fit text by both width and measured glyph bounds, centering the baseline.
+     * Each text region is clipped independently as a final safety margin. */
+    private void boundedText(Canvas c,String label,float l,float t,float r,float b,float maxSize,int ink,Typeface font,Paint.Align align){
+        float width=r-l,height=b-t;
+        if(width<=1||height<=1)return;
+        p.setTypeface(font);p.setTextAlign(Paint.Align.LEFT);p.setTextSize(maxSize);
+        Rect glyph=new Rect();p.getTextBounds(label,0,label.length(),glyph);
+        float textWidth=Math.max(.01f,Math.max(p.measureText(label),glyph.width()));
+        float glyphHeight=Math.max(1f,glyph.height());
+        float size=maxSize*Math.min(1f,Math.min(width/textWidth,height/glyphHeight));
+        p.setTextSize(size);p.getTextBounds(label,0,label.length(),glyph);
+        // Pixel rounding can change the bounds after rescaling.
+        while(size>2&&(glyph.height()>height||Math.max(glyph.width(),p.measureText(label))>width)){
+            size-=.25f;p.setTextSize(size);p.getTextBounds(label,0,label.length(),glyph);
+        }
+        float baseline=(t+b-glyph.top-glyph.bottom)*.5f;
+        float x=align==Paint.Align.CENTER?(l+r)*.5f:align==Paint.Align.RIGHT?r:l;
+        c.save();c.clipRect(l,t,r,b);text(c,label,x,baseline,size,ink,font,align);c.restore();
     }
     private void upgradeMetric(Canvas c,float y,float hh,String label,String value,boolean enough){
         round(c,35,y,365,y+hh-5,5,0xffc7d9d0);
