@@ -495,7 +495,11 @@ public final class CubeClashView extends View {
         }else if(action>=DECK_SELECT&&action<DECK_SELECT+PlayerProfile.MAX_DECKS){
             if(profile.selectDeck(action-DECK_SELECT)){cardsScroll=0;Log.i("CubeClash","Active deck: "+(profile.activeDeck+1));}
         }else if(action==OPEN_FILTER){overlay=FILTER;modalHits.clear();}
-        else if(action==PREVIEW){preview=new BattleEssence(BattleEssence.CAP,SystemClock.uptimeMillis());overlay=ESSENCE_PREVIEW;modalHits.clear();}
+        else if(action==PREVIEW&&profile.deckCount()>0){
+            preview=new BattleEssence(BattleEssence.CAP,SystemClock.uptimeMillis(),profile.averageDeckCost());
+            overlay=ESSENCE_PREVIEW;modalHits.clear();
+            Log.i("CubeClash","Essence test interval: "+BattleEssence.stepForAverage(profile.averageDeckCost())+" ms");
+        }
         invalidate();
     }
     private boolean matchesFilter(int id){
@@ -576,14 +580,15 @@ public final class CubeClashView extends View {
             panel(c,14,summary,372,163,10,0xf0193645,0xff74c6b8);
             text(c,"KAMPFESSENZ",28,summary+23,15,MINT,heavy,Paint.Align.LEFT);
             int count=profile.deckCount();double avg=profile.averageDeckCost();
-            propertyBox(c,26,summary+33,108,52,"1 Essenz",decimalOne(BattleEssence.secondsPerUnit())+" s",MINT);
+            double rate=BattleEssence.stepForAverage(avg)/1000.0;
+            propertyBox(c,26,summary+33,108,52,"1 Essenz",count==0?"—":decimalOne(rate)+" s",MINT);
             propertyBox(c,146,summary+33,108,52,"Ø Kartenkosten",count==0?"—":decimalOne(avg),GOLD);
-            propertyBox(c,266,summary+33,108,52,"Ø Ladezeit",count==0?"—":decimalOne(avg*BattleEssence.secondsPerUnit())+" s",WHITE);
-            text(c,"Max. 12 Essenz  ·  36 s von leer bis voll",28,summary+105,13,MUTED,bold,Paint.Align.LEFT);
+            propertyBox(c,266,summary+33,108,52,"12 Essenz voll",count==0?"—":decimalOne(rate*BattleEssence.CAP)+" s",WHITE);
+            text(c,count==0?"Füge Karten hinzu, um die Rate zu berechnen.":"Günstigeres Deck = schnellere Regeneration",28,summary+105,13,MUTED,bold,Paint.Align.LEFT);
             float yy=summary+117;
-            panel(c,26,yy,348,34,6,0xff28655d,MINT);
-            text(c,"Essenz testen",200,yy+23,15,WHITE,heavy,Paint.Align.CENTER);
-            if(yy-cardsScroll>=cardContentTop&&yy+34-cardsScroll<=nav-3)
+            panel(c,26,yy,348,34,6,count>0?0xff28655d:0xff43515a,count>0?MINT:LINE);
+            text(c,"Essenz testen",200,yy+23,15,count>0?WHITE:MUTED,heavy,Paint.Align.CENTER);
+            if(count>0&&yy-cardsScroll>=cardContentTop&&yy+34-cardsScroll<=nav-3)
                 cardControls.add(new Hit(26,yy-cardsScroll,374,yy+34-cardsScroll,PREVIEW));
             c.restore();
         }
@@ -738,7 +743,7 @@ public final class CubeClashView extends View {
     }
     private void drawEssencePreview(Canvas c){
         modalHits.clear();fill(c,0,0,WIDTH,h,0xc006102b);
-        if(preview==null)preview=new BattleEssence(BattleEssence.CAP,SystemClock.uptimeMillis());
+        if(preview==null||profile.deckCount()==0){overlay=NONE;return;}
         preview.update(SystemClock.uptimeMillis());
         float y=h*.5f-196;
         panel(c,18,y,364,392,12,0xff193642,0xff74c6b8);
@@ -746,7 +751,7 @@ public final class CubeClashView extends View {
         closeButton(c,340,y+8);
         text(c,"Vorschau – noch kein Kampf",34,y+54,13,MUTED,bold,Paint.Align.LEFT);
         text(c,preview.balance()+" / "+BattleEssence.CAP,34,y+88,25,WHITE,heavy,Paint.Align.LEFT);
-        text(c,preview.balance()==BattleEssence.CAP?"Voll":"Nächste Essenz: "+decimalOne((1-preview.progress())*BattleEssence.secondsPerUnit())+" s",366,y+86,13,MINT,bold,Paint.Align.RIGHT);
+        text(c,preview.balance()==BattleEssence.CAP?"Voll":"Nächste Essenz: "+decimalOne((1-preview.progress())*preview.secondsPerUnit())+" s",366,y+86,13,MINT,bold,Paint.Align.RIGHT);
         for(int i=0;i<BattleEssence.CAP;i++){
             float x=34+i*28;
             panel(c,x,y+100,23,27,4,0xff192838,0xff537d90);
@@ -765,7 +770,7 @@ public final class CubeClashView extends View {
                 text(c,"—",x+32,yy+51,17,MUTED,bold,Paint.Align.CENTER);
             }
         }
-        text(c,"Deck "+(profile.activeDeck+1)+" · 1 Essenz alle "+decimalOne(BattleEssence.secondsPerUnit())+" s",200,y+378,13,MINT,bold,Paint.Align.CENTER);
+        text(c,"Deck "+(profile.activeDeck+1)+" · 1 Essenz alle "+decimalOne(preview.secondsPerUnit())+" s",200,y+378,13,MINT,bold,Paint.Align.CENTER);
     }
     private void drawDevTools(Canvas c){
         modalHits.clear();fill(c,0,0,WIDTH,h,0xc006102b);

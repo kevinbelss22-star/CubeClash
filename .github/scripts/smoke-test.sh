@@ -41,6 +41,9 @@ shot deck2-picker
 center 69 -110
 shot deck2-card-added
 back
+d 200 643
+shot cheap-deck-essence
+back
 prefs cubeclash_profile > smoke-results/deck2.xml
 grep -q 'name="active_deck" value="1"' smoke-results/deck2.xml
 grep -q 'name="deck_1_slot_0" value="0"' smoke-results/deck2.xml
@@ -140,6 +143,8 @@ grep -q 'Active deck: 2' smoke-results/navigation.txt
 grep -q 'Collection filters: 8 results 2' smoke-results/navigation.txt
 grep -q 'Collection filters: 0 results 12' smoke-results/navigation.txt
 grep -q 'Stats opened: rekrut' smoke-results/navigation.txt
+grep -q 'Essence test interval: 2500 ms' smoke-results/navigation.txt
+grep -q 'Essence test interval: 3000 ms' smoke-results/navigation.txt
 grep -q 'Essence test spent: 2 balance 10' smoke-results/navigation.txt
 test "$(grep -c 'Development settings opened' smoke-results/navigation.txt)" -eq 1
 grep -q 'Development balance: 20000 / 500' smoke-results/navigation.txt

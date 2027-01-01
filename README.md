@@ -1,11 +1,15 @@
-# Cube Clash – Android 0.5.0
+# Cube Clash – Android 0.5.1
 
 Eigenständiges natives Android-Spiel im farbenfrohen Voxel-Fantasy-Stil.
 
-## Neu in Version 0.5.0
+## Neu in Version 0.5.1
+- Regeneration pro aktivem Deck: Mittelwert der Einsatz-Essenzkosten aller belegten Kartenplätze, nicht der Kartenlevel. Intervall = 3 s + (Mittelwert − 3) × 0,5 s, auf 0,1 s gerundet und auf 2–5 s begrenzt. Leere Slots zählen nicht; ein komplett leeres Deck hat keine Rate.
+- Die Deckansicht aktualisiert die Rate und die Zeit von 0 bis 12 sofort bei Karten- oder Deckwechsel. Die Kampfessenz-Testvorschau nutzt diese deckabhängige Rate tatsächlich, ohne Überschuss bei 12 zu speichern. Die späteren Kämpfe sollen die Rate zum Kampfstart übernehmen.
+
+## Vorhanden seit Version 0.5.0
 - Decks und Sammlung sind getrennte, eigenständige Ansichten. Fünf dauerhaft gespeicherte Decks mit jeweils zehn Plätzen; Deck 1 übernimmt den bisherigen Spielstand, Decks 2–5 starten leer.
 - Sammlung mit einzeln aktivierbaren Filtern für Besitz, Kartentyp, Seltenheit, Upgrade-Verfügbarkeit und aktives Deck. Innerhalb einer Kategorie gilt ODER, zwischen Kategorien UND.
-- Kampfessenz: vorläufig 1 Punkt je 3 Sekunden, maximal 12. Anzeige der durchschnittlichen Kartenkosten und entsprechenden Ladezeit pro Deck. Testvorschau erlaubt das Ausgeben von Essenz für Deckkarten; Regeneration stoppt bei 12 ohne gespeicherten Überschuss. Kein echter Kampf; Kartenessenz für Upgrades bleibt getrennt.
+- Kampfessenz: maximal 12. Anzeige der durchschnittlichen Kartenkosten und der Ladezeit pro Deck. Testvorschau erlaubt das Ausgeben von Essenz für Deckkarten; Regeneration stoppt bei 12 ohne gespeicherten Überschuss. Kein echter Kampf; Kartenessenz für Upgrades bleibt getrennt.
 - Development nur im Einstellungsmenü (Zahnrad oben rechts) des separaten Test-Spielstands; kein DEV-Button neben Kämpfen. Normale Spielstände behalten ihre Ressourcen.
 
 ## Vorhanden seit Version 0.4.1
