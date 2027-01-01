@@ -21,6 +21,7 @@ import android.view.WindowInsets;
 import java.util.Arrays;
 import java.util.Random;
 import java.util.Locale;
+import java.util.ArrayList;
 
 /**
  * Die beiden nativen Spielbildschirme. Das Koordinatensystem nutzt eine feste
@@ -34,7 +35,8 @@ public final class CubeClashView extends View {
     private final Bitmap world;
     private final Bitmap splashArt;
     private final Bitmap arenaArt;
-    private final PlayerProfile profile = new PlayerProfile();
+    private final PlayerProfile profile;
+    private final Bitmap[] cardArt = new Bitmap[CardCatalog.ALL.length];
     private final Typeface heavy = Typeface.create("sans-serif-black", Typeface.BOLD);
     private final Typeface bold = Typeface.create("sans-serif-condensed", Typeface.BOLD);
     private final Typeface regular = Typeface.create("sans-serif", Typeface.NORMAL);
@@ -49,6 +51,17 @@ public final class CubeClashView extends View {
     private boolean switching;
     private float downX, downY;
     private boolean touchCancelled;
+    private static final int NONE=0, MENU=1, UPGRADE=2, INFO=3;
+    private static final int CLOSE=10, OPEN_UPGRADE=11, OPEN_INFO=12, CONFIRM=13, TAB_GENERAL=14, TAB_STATS=15;
+    private int overlay=NONE, selectedCard=-1, infoTab=0;
+    private float cardsScroll=0, maxScroll=0, scrollAtDown;
+    private boolean verticalDrag;
+    private String notice="";
+    private final ArrayList<Hit> cardHits=new ArrayList<>(), modalHits=new ArrayList<>();
+    private static final class Hit {
+        final RectF rect; final int action;
+        Hit(float l,float t,float r,float b,int action){this.rect=new RectF(l,t,r,b);this.action=action;}
+    }
     private float h;
     private float topSafe, bottomSafe;
 
@@ -64,12 +77,14 @@ public final class CubeClashView extends View {
         setClickable(true);
         // The activity uses a software Canvas, avoiding an extra offscreen layer.
         setContentDescription("Cube Clash wird geladen.");
+        profile=new PlayerProfile(context);
         BitmapFactory.Options options = new BitmapFactory.Options();
         options.inPreferredConfig = Bitmap.Config.ARGB_8888;
         options.inScaled = false;
         world = BitmapFactory.decodeResource(getResources(), R.drawable.lobby_world, options);
         splashArt = BitmapFactory.decodeResource(getResources(), R.drawable.loading_scene, options);
         arenaArt = BitmapFactory.decodeResource(getResources(), R.drawable.training_arena, options);
+        for(int i=0;i<cardArt.length;i++)cardArt[i]=BitmapFactory.decodeResource(getResources(),CardCatalog.ALL[i].art,options);
         Random random = new Random(217);
         for (float[] s : sparks) {
             s[0] = random.nextFloat() * WIDTH;
@@ -142,34 +157,81 @@ public final class CubeClashView extends View {
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
-        if (loading || renderFailed || getWidth() == 0) return true;
-        float scale = getWidth() / WIDTH;
-        float x = event.getX() / scale, y = event.getY() / scale;
-        switch (event.getActionMasked()) {
+        if(loading||renderFailed||getWidth()==0)return true;
+        float scale=getWidth()/WIDTH;
+        float x=event.getX()/scale,y=event.getY()/scale;
+        switch(event.getActionMasked()){
             case MotionEvent.ACTION_DOWN:
-                downX = x; downY = y; touchCancelled = false;
+                downX=x;downY=y;touchCancelled=false;verticalDrag=false;scrollAtDown=cardsScroll;
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                if(overlay==NONE && page==CARDS && !switching && downY>headerY()+54 && downY<navY()-2){
+                    float dx=x-downX,dy=y-downY;
+                    if(verticalDrag||(Math.abs(dy)>10&&Math.abs(dy)>Math.abs(dx)*1.1f)){
+                        verticalDrag=true;cardsScroll=Math.max(0,Math.min(maxScroll,scrollAtDown-dy));invalidate();
+                    }
+                }
                 return true;
             case MotionEvent.ACTION_CANCEL:
-                touchCancelled = true;
-                return true;
+                touchCancelled=true;return true;
             case MotionEvent.ACTION_UP:
-                if (touchCancelled) return true;
-                float dx = x - downX, dy = y - downY;
-                if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.25f
-                        && downY < navY() && downY > headerY() + 55) {
-                    if (dx < 0 && page == HOME) selectPage(CARDS);
-                    else if (dx > 0 && page == CARDS) selectPage(HOME);
+                if(touchCancelled||verticalDrag)return true;
+                float dx=x-downX,dy=y-downY;
+                boolean tap=Math.abs(dx)<20&&Math.abs(dy)<20;
+                if(overlay!=NONE){
+                    if(tap)for(Hit hit:new ArrayList<>(modalHits))if(hit.rect.contains(x,y)){
+                        modalAction(hit.action);performClick();break;
+                    }
                     return true;
                 }
-                if (Math.abs(dx) < 20 && Math.abs(dy) < 20 && y >= navY() - 3) {
-                    int tab = Math.max(0, Math.min(4, (int) (x / 80)));
-                    if (tab == 0) selectPage(HOME);
-                    else if (tab == 1) selectPage(CARDS);
-                    performClick();
+                if(switching)return true;
+                if(Math.abs(dx)>48&&Math.abs(dx)>Math.abs(dy)*1.25f&&downY<navY()&&downY>headerY()+55){
+                    if(dx<0&&page==HOME)selectPage(CARDS);
+                    else if(dx>0&&page==CARDS)selectPage(HOME);
+                    return true;
+                }
+                if(tap&&y>=navY()-3){
+                    int tab=Math.max(0,Math.min(4,(int)(x/80)));
+                    if(tab==0)selectPage(HOME);else if(tab==1)selectPage(CARDS);
+                    performClick();return true;
+                }
+                if(tap&&page==CARDS&&y>headerY()+54&&y<navY()-2){
+                    for(Hit hit:cardHits)if(hit.rect.contains(x,y)){
+                        selectedCard=hit.action;overlay=MENU;notice="";modalHits.clear();
+                        Log.i("CubeClash","Card menu: "+CardCatalog.ALL[selectedCard].id);
+                        invalidate();performClick();break;
+                    }
                 }
                 return true;
-            default: return true;
+            default:return true;
         }
+    }
+
+    boolean handleBack(){
+        if(overlay!=NONE){
+            if(overlay==MENU)overlay=NONE;else overlay=MENU;
+            modalHits.clear();notice="";invalidate();return true;
+        }
+        if(page==CARDS&&!switching){selectPage(HOME);return true;}
+        return false;
+    }
+
+    private void modalAction(int action){
+        if(selectedCard<0)return;
+        switch(action){
+            case CLOSE:handleBack();break;
+            case OPEN_UPGRADE:overlay=UPGRADE;notice="";Log.i("CubeClash","Upgrade opened: "+CardCatalog.ALL[selectedCard].id);break;
+            case OPEN_INFO:overlay=INFO;infoTab=0;Log.i("CubeClash","Info opened: "+CardCatalog.ALL[selectedCard].id);break;
+            case TAB_GENERAL:infoTab=0;break;
+            case TAB_STATS:infoTab=1;Log.i("CubeClash","Stats opened: "+CardCatalog.ALL[selectedCard].id);break;
+            case CONFIRM:
+                if(profile.upgrade(selectedCard)){
+                    notice="Upgrade erfolgreich!";Log.i("CubeClash","Upgrade success: "+CardCatalog.ALL[selectedCard].id+" Lv."+profile.levels[selectedCard]);
+                }else notice="Nicht genug Ressourcen oder Maximum.";
+                break;
+            default:break;
+        }
+        modalHits.clear();invalidate();
     }
 
     @Override public boolean performClick() {
@@ -192,7 +254,7 @@ public final class CubeClashView extends View {
                 ? "Cube Clash. Start. Level " + profile.level + ", " + profile.xp + " von " + profile.xpRequired
                     + " XP. " + profile.gold + " Gold und " + profile.rubies + " Rubine. "
                     + profile.name + ", " + profile.wins + " Siege, Banner, Ausbildungs Lager, Kämpfen."
-                : "Cube Clash. Karten. Deck, null von acht Plätzen. Sammlung, null Karten.";
+                : "Cube Clash. Karten. Deck, "+profile.deckCount()+" von zehn Plätzen. Sammlung, "+profile.ownedCount()+" von zwölf Karten.";
         Log.i("CubeClash", page == HOME ? "Screen: HOME" : "Screen: CARDS");
         post(() -> setContentDescription(description));
     }
@@ -226,6 +288,7 @@ public final class CubeClashView extends View {
         currency(c,177,y,101,48,true,profile.gold);
         currency(c,284,y,102,48,false,profile.rubies);
         nav(c,nav);
+        if(overlay!=NONE)drawCardOverlay(c);
     }
 
     private void drawPage(Canvas c,int current,float y,float nav,float time) {
@@ -322,33 +385,227 @@ public final class CubeClashView extends View {
     }
 
     private void cardsPage(Canvas c,float y,float nav,float time) {
-        float deckTop=y+81;
-        float deckBottom=Math.min(deckTop+251,nav-130);
-        panel(c,15,y,370,64,9,0xf21d326a,0xff7bafff);
+        final float deckTop=y+90, dw=70, dh=90, gap=7;
+        final float collectionHeader=deckTop+2*(dh+gap)+14;
+        final float collectionTop=collectionHeader+48;
+        final float cw=116,ch=143;
+        float totalBottom=collectionTop+4*(ch+9)+12;
+        maxScroll=Math.max(0,totalBottom-(nav-5));
+        cardsScroll=Math.max(0,Math.min(maxScroll,cardsScroll));
+        cardHits.clear();
+        c.save();c.clipRect(0,y-3,WIDTH,nav-3);c.translate(0,-cardsScroll);
+        panel(c,15,y,370,60,9,0xf21d326a,0xff7bafff);
         cardsIcon(c,44,y+30,20,0xffc7d7ff);
         outlined(c,"KARTEN",76,y+39,27,WHITE,0xff101d45,2.6f,heavy,Paint.Align.LEFT);
-        text(c,"DECK",28,deckTop+23,16,0xfffddc8a,heavy,Paint.Align.LEFT);
-        text(c,"0 / 8",372,deckTop+23,15,MUTED,bold,Paint.Align.RIGHT);
-        float slotTop=deckTop+35;
-        float slotH=Math.max(45,Math.min(100,(deckBottom-slotTop-14)/2));
-        for(int i=0;i<8;i++){
-            int col=i%4,row=i/4;float x=24+col*90, yy=slotTop+row*(slotH+9);
-            panel(c,x,yy,82,slotH,8,0xe3162859,0xff536caa);
-            line(c,x+12,yy+7,x+70,yy+7,1.2f,0x44c0e0ff);
-            float midX=x+41,midY=yy+slotH*.5f;
-            // Deliberately empty slots; the user will define the first cards next.
-            line(c,midX-9,midY,midX+9,midY,2.5f,0xff778db5);
-            line(c,midX,midY-9,midX,midY+9,2.5f,0xff778db5);
+        text(c,profile.ownedCount()+" / 12",368,y+38,15,MUTED,bold,Paint.Align.RIGHT);
+        outlined(c,"DECK",22,deckTop-7,16,GOLD,INK,2,heavy,Paint.Align.LEFT);
+        outlined(c,profile.deckCount()+" / 10",377,deckTop-7,15,WHITE,INK,1.8f,bold,Paint.Align.RIGHT);
+        for(int i=0;i<10;i++){
+            int id=profile.deck[i], col=i%5,row=i/5;
+            float x=11+col*77.5f, yy=deckTop+row*(dh+gap);
+            if(id>=0&&profile.owned(id)){
+                drawCard(c,id,x,yy,dw,dh,true);
+                cardHits.add(new Hit(x,yy-cardsScroll,x+dw,yy+dh-cardsScroll,id));
+            }else{
+                panel(c,x,yy,dw,dh,8,0xda182a55,0xff5874aa);
+                line(c,x+dw/2-9,yy+dh/2,x+dw/2+9,yy+dh/2,2.4f,0xff7e98c2);
+                line(c,x+dw/2,yy+dh/2-9,x+dw/2,yy+dh/2+9,2.4f,0xff7e98c2);
+            }
         }
-        float collectionY=slotTop+2*(slotH+9)+12;
-        float collectionH=Math.max(52,nav-collectionY-15);
-        panel(c,15,collectionY,370,collectionH,9,0xf2172852,0xff6583bb);
-        text(c,"SAMMLUNG",30,collectionY+27,15,GOLD,heavy,Paint.Align.LEFT);
-        text(c,"0 Karten",370,collectionY+27,14,MUTED,bold,Paint.Align.RIGHT);
-        if(collectionH>75){
-            line(c,30,collectionY+38,370,collectionY+38,1.2f,0xff435882);
-            text(c,"Noch keine Karten",WIDTH/2,collectionY+69,16,0xffc6d9f4,bold,Paint.Align.CENTER);
+        panel(c,15,collectionHeader,370,40,8,0xf21d326a,0xff759fff);
+        text(c,"SAMMLUNG",27,collectionHeader+26,15,GOLD,heavy,Paint.Align.LEFT);
+        text(c,profile.ownedCount()+" von 12",372,collectionHeader+26,14,WHITE,bold,Paint.Align.RIGHT);
+        for(int i=0;i<CardCatalog.ALL.length;i++){
+            int col=i%3,row=i/3;float x=14+col*125, yy=collectionTop+row*(ch+9);
+            drawCard(c,i,x,yy,cw,ch,false);
+            cardHits.add(new Hit(x,yy-cardsScroll,x+cw,yy+ch-cardsScroll,i));
         }
+        c.restore();
+        if(maxScroll>0){
+            float trackH=nav-y-10, thumb=Math.max(22,trackH*trackH/(trackH+maxScroll));
+            if(trackH>0){
+                round(c,392,y+2,395,nav-8,2,0x55223355);
+                float thumbY=y+2+(trackH-thumb)*cardsScroll/maxScroll;
+                round(c,392,thumbY,395,thumbY+thumb,2,0xffb5cfff);
+            }
+        }
+    }
+
+    private void drawCard(Canvas c,int id,float x,float y,float w,float hh,boolean deckTile){
+        CardCatalog.Card card=CardCatalog.ALL[id];boolean owned=profile.owned(id);
+        int edge=owned?card.rarity.color:0xff67748c;
+        panel(c,x,y,w,hh,7,owned?0xff1a2c5a:0xff24304b,edge);
+        float artBottom=y+(deckTile?hh-21:94);
+        drawArt(c,id,x+4,y+4,w-8,artBottom-y-6);
+        if(!owned){
+            fill(c,x+4,y+4,x+w-4,artBottom,0x8c101827);
+            lock(c,x+w/2, y+45,12,0xffe6edf7);
+            outlined(c,"GESPERRT",x+w/2,artBottom-6,9,WHITE,INK,2,heavy,Paint.Align.CENTER);
+        }
+        // Einsatz-Essenz remains clearly distinct from collectible upgrade essence.
+        octagon(c,x+12,y+13,11,0xff422f88);
+        octagon(c,x+12,y+13,9,0xff8058d5);
+        outlined(c,String.valueOf(card.cost),x+12,y+17,13,WHITE,0xff321f61,1.5f,heavy,Paint.Align.CENTER);
+        if(deckTile){
+            text(c,"Lv. "+profile.levels[id],x+w/2,y+hh-6,12,WHITE,bold,Paint.Align.CENTER);
+        }else{
+            float top=artBottom+12;
+            wrap(c,card.name,x+w/2,top,w-10,12,WHITE,heavy,Paint.Align.CENTER,2,12);
+            text(c,card.rarity.label,x+6,y+hh-7,10,edge,bold,Paint.Align.LEFT);
+            text(c,owned?"Lv. "+profile.levels[id]:"—",x+w-6,y+hh-7,11,WHITE,bold,Paint.Align.RIGHT);
+        }
+    }
+
+    private void drawArt(Canvas c,int id,float x,float y,float w,float hh){
+        if(w<=0||hh<=0)return;
+        Bitmap image=cardArt[id];
+        round(c,x,y,x+w,y+hh,4,0xff24456c);
+        if(image==null){
+            isoCube(c,x+w/2,y+hh/2,Math.min(w,hh)*.26f,0xfff0cc69,0xff47cfb5,0xff397fa3);return;
+        }
+        float scale=Math.max(w/image.getWidth(),hh/image.getHeight());
+        float dw=image.getWidth()*scale,dh=image.getHeight()*scale;
+        c.save();c.clipRect(x,y,x+w,y+hh);color(0xffffffff);
+        c.drawBitmap(image,null,new RectF(x+(w-dw)/2,y+(hh-dh)/2,x+(w+dw)/2,y+(hh+dh)/2),p);
+        c.restore();
+    }
+
+    private void lock(Canvas c,float x,float y,float r,int ink){
+        round(c,x-r*.7f,y-r*.05f,x+r*.7f,y+r*.8f,3,ink);
+        Path path=new Path();path.moveTo(x-r*.43f,y-r*.05f);path.lineTo(x-r*.43f,y-r*.67f);
+        path.lineTo(x+r*.43f,y-r*.67f);path.lineTo(x+r*.43f,y-r*.05f);
+        stroke(c,path,ink,3);circle(c,x,y+r*.32f,r*.13f,INK);
+    }
+
+    private float modalY(){return Math.max(19,topSafe+12);}
+    private float modalBottom(){return h-Math.max(bottomSafe+16,20);}
+    private void drawCardOverlay(Canvas c){
+        if(selectedCard<0||selectedCard>=CardCatalog.ALL.length)return;
+        modalHits.clear();
+        fill(c,0,0,WIDTH,h,0xc006102b);
+        CardCatalog.Card card=CardCatalog.ALL[selectedCard];boolean owned=profile.owned(selectedCard);
+        int lv=profile.levels[selectedCard];
+        if(overlay==MENU){
+            float y=Math.max(modalY(),h*.5f-136);
+            panel(c,28,y,344,274,12,0xff182b59,card.rarity.color);
+            text(c,"KARTE",45,y+25,13,card.rarity.color,heavy,Paint.Align.LEFT);
+            closeButton(c,330,y+9);
+            drawArt(c,selectedCard,45,y+43,114,114);
+            wrap(c,card.name,174,y+67,174,19,WHITE,heavy,Paint.Align.LEFT,3,21);
+            text(c,card.rarity.label,174,y+130,14,card.rarity.color,bold,Paint.Align.LEFT);
+            text(c,owned?"Lv. "+lv:"Nicht freigeschaltet",174,y+150,13,MUTED,bold,Paint.Align.LEFT);
+            text(c,owned?profile.essence[selectedCard]+" Kartenessenz":"Noch gesperrt",WIDTH/2,y+185,15,WHITE,bold,Paint.Align.CENTER);
+            modalButton(c,46,y+209,145,47,"Upgrade",OPEN_UPGRADE,true,true);
+            modalButton(c,209,y+209,145,47,"Info",OPEN_INFO,true,false);
+            return;
+        }
+
+        float y=modalY(),bottom=modalBottom(),hh=bottom-y;
+        panel(c,16,y,368,hh,12,0xff182b59,card.rarity.color);
+        text(c,overlay==UPGRADE?"UPGRADE":"KARTEN-INFO",32,y+30,17,GOLD,heavy,Paint.Align.LEFT);
+        closeButton(c,342,y+9);
+        drawArt(c,selectedCard,33,y+47,90,90);
+        wrap(c,card.name,137,y+66,226,19,WHITE,heavy,Paint.Align.LEFT,2,22);
+        text(c,card.rarity.label+"  •  "+card.type,137,y+112,13,card.rarity.color,bold,Paint.Align.LEFT);
+        text(c,owned?"Lv. "+lv:"Gesperrt • Lv. 1 Vorschau",137,y+131,12,MUTED,bold,Paint.Align.LEFT);
+        if(overlay==UPGRADE) {
+            float at=y+153;
+            line(c,32,at,368,at,1.4f,0xff49679f);
+            if(!owned){
+                outlined(c,"NICHT FREIGESCHALTET",WIDTH/2,at+45,19,WHITE,INK,2,heavy,Paint.Align.CENTER);
+                wrap(c,"Diese Karte kann erst nach ihrer Freischaltung verbessert werden.",WIDTH/2,at+75,310,14,MUTED,regular,Paint.Align.CENTER,3,18);
+                modalButton(c,38,bottom-67,324,48,"Gesperrt",CONFIRM,false,true);
+            }else if(lv>=PlayerProfile.MAX_LEVEL){
+                outlined(c,"MAXIMUM",WIDTH/2,at+50,30,GOLD,INK,3,heavy,Paint.Align.CENTER);
+                text(c,"Lv. 20 erreicht",WIDTH/2,at+84,16,WHITE,bold,Paint.Align.CENTER);
+                modalButton(c,38,bottom-67,324,48,"Maximum",CONFIRM,false,true);
+            }else{
+                outlined(c,"Lv. "+lv+"  →  Lv. "+(lv+1),WIDTH/2,at+40,26,WHITE,INK,2.5f,heavy,Paint.Align.CENTER);
+                int need=card.upgradeEssence(lv),cost=card.upgradeGold(lv);
+                float rowY=at+60;
+                upgradeRow(c,34,rowY,"Kartenessenz",profile.essence[selectedCard]+" / "+need,profile.essence[selectedCard]>=need);
+                upgradeRow(c,34,rowY+61,"Goldkosten",String.format(Locale.GERMANY,"%,d",cost),profile.gold>=cost);
+                text(c,"Dein Gold: "+String.format(Locale.GERMANY,"%,d",profile.gold),WIDTH/2,rowY+132,14,MUTED,bold,Paint.Align.CENTER);
+                if(!notice.isEmpty())wrap(c,notice,WIDTH/2,bottom-88,330,14,notice.startsWith("Upgrade erfolgreich")?MINT:GOLD,bold,Paint.Align.CENTER,1,16);
+                else if(!profile.canUpgrade(selectedCard))text(c,"Nicht genug Ressourcen",WIDTH/2,bottom-88,14,0xffffb1ae,bold,Paint.Align.CENTER);
+                modalButton(c,38,bottom-67,324,48,"Bestätigen",CONFIRM,profile.canUpgrade(selectedCard),true);
+            }
+        }else{
+            float tabY=y+151;
+            infoTabButton(c,31,tabY,162,39,"Allgemeine Info",TAB_GENERAL,infoTab==0);
+            infoTabButton(c,207,tabY,162,39,"Werteblatt",TAB_STATS,infoTab==1);
+            float at=tabY+56;
+            if(infoTab==0){
+                text(c,"HINTERGRUND",35,at,13,GOLD,heavy,Paint.Align.LEFT);
+                float after=wrap(c,card.lore,35,at+22,330,15,WHITE,regular,Paint.Align.LEFT,5,20);
+                float rowY=after+15;
+                generalRow(c,"Seltenheit",card.rarity.label,rowY,card.rarity.color);
+                generalRow(c,"Typ",card.type,rowY+35,WHITE);
+                generalRow(c,"Einsatz-Essenz",String.valueOf(card.cost),rowY+70,WHITE);
+                generalRow(c,"Kartenessenz (Upgrade)",owned&&lv<20?String.valueOf(card.upgradeEssence(lv)):owned?"Maximum":"Gesperrt",rowY+105,WHITE);
+                text(c,"ROLLE IM DECK",35,rowY+144,13,GOLD,heavy,Paint.Align.LEFT);
+                wrap(c,card.role,35,rowY+167,330,16,WHITE,bold,Paint.Align.LEFT,2,20);
+            }else{
+                String[][] stats=card.stats(Math.max(1,lv));
+                float rowH=Math.min(34,Math.max(19,(bottom-at-15)/stats.length));
+                for(int i=0;i<stats.length;i++){
+                    float yy=at+i*rowH;
+                    if(i%2==0)round(c,28,yy-5,372,yy+rowH-6,3,0xff233a71);
+                    text(c,stats[i][0],36,yy+rowH*.60f,12,MUTED,bold,Paint.Align.LEFT);
+                    text(c,stats[i][1],364,yy+rowH*.60f,12.5f,WHITE,bold,Paint.Align.RIGHT);
+                }
+            }
+        }
+    }
+
+    private void generalRow(Canvas c,String label,String value,float y,int ink){
+        line(c,35,y-13,365,y-13,1.1f,0xff3f5b96);
+        text(c,label,35,y+7,13,MUTED,bold,Paint.Align.LEFT);
+        text(c,value,365,y+7,14,ink,bold,Paint.Align.RIGHT);
+    }
+    private void upgradeRow(Canvas c,float x,float y,String label,String value,boolean enough){
+        panel(c,x,y,332,51,7,0xff253b71,0xff667fae);
+        text(c,label,x+12,y+19,12,MUTED,bold,Paint.Align.LEFT);
+        text(c,value,x+320,y+36,21,enough?MINT:0xffffa7a4,heavy,Paint.Align.RIGHT);
+    }
+    private void closeButton(Canvas c,float x,float y){
+        panel(c,x,y,31,31,6,0xff3d528a,0xffa3bde5);
+        line(c,x+9,y+9,x+22,y+22,2.5f,WHITE);line(c,x+22,y+9,x+9,y+22,2.5f,WHITE);
+        modalHits.add(new Hit(x,y,x+31,y+31,CLOSE));
+    }
+    private void modalButton(Canvas c,float x,float y,float w,float hh,String label,int action,boolean enabled,boolean primary){
+        int bg=!enabled?0xff43516c:primary?0xffdba33f:0xff356aab;
+        int edge=!enabled?0xff68768f:primary?0xffffe798:0xff9edbff;
+        panel(c,x,y,w,hh,9,bg,edge);
+        outlined(c,label,x+w/2,y+hh*.64f,17,enabled?WHITE:0xffa9b5ce,INK,1.8f,heavy,Paint.Align.CENTER);
+        if(enabled)modalHits.add(new Hit(x,y,x+w,y+hh,action));
+    }
+    private void infoTabButton(Canvas c,float x,float y,float w,float hh,String label,int action,boolean active){
+        panel(c,x,y,w,hh,7,active?0xff467caa:0xff243962,active?MINT:0xff617aa6);
+        text(c,label,x+w/2,y+25,13,active?WHITE:MUTED,heavy,Paint.Align.CENTER);
+        modalHits.add(new Hit(x,y,x+w,y+hh,action));
+    }
+    private float wrap(Canvas c,String value,float x,float baseline,float maxWidth,float size,int ink,Typeface font,Paint.Align align,int maxLines,float step){
+        p.setTypeface(font);p.setTextSize(size);
+        String remaining=value.trim();float at=baseline;
+        for(int n=0;n<maxLines&&!remaining.isEmpty();n++){
+            if(p.measureText(remaining)<=maxWidth){text(c,remaining,x,at,size,ink,font,align);return at;}
+            int fit=0;
+            while(fit<remaining.length()&&p.measureText(remaining.substring(0,fit+1))<=maxWidth)fit++;
+            fit=Math.max(1,fit);
+            if(n==maxLines-1){
+                String tail=remaining.substring(0,fit).trim()+"…";
+                while(p.measureText(tail)>maxWidth&&tail.length()>1)tail=tail.substring(0,tail.length()-2)+"…";
+                text(c,tail,x,at,size,ink,font,align);return at;
+            }
+            int space=remaining.lastIndexOf(' ',fit);
+            int hyphen=remaining.lastIndexOf('-',fit-1);
+            int cut=Math.max(space,hyphen+1);
+            if(cut<=0)cut=fit;
+            text(c,remaining.substring(0,cut).trim(),x,at,size,ink,font,align);
+            remaining=remaining.substring(cut).trim();at+=step;
+        }
+        return at;
     }
 
     private void drawRotatingCube(Canvas c,float angle,float radius) {

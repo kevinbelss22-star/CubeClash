@@ -58,6 +58,11 @@ public final class MainActivity extends Activity {
         }
     }
 
+    @Override public void onBackPressed() {
+        if(gameView!=null && gameView.handleBack()) return;
+        super.onBackPressed();
+    }
+
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
         if (focused && !showingError) hideSystemBarsSafely();
@@ -111,7 +116,7 @@ public final class MainActivity extends Activity {
         body.addView(title);
         TextView message = new TextView(this);
         message.setText("Es ist ein Fehler aufgetreten. Schicke bitte einen Screenshot dieser Diagnose an den Entwickler. Es wurden keine Daten übertragen.\n\n"
-                + "Android " + Build.VERSION.SDK_INT + " · Cube Clash 0.2.0\n\n" + report);
+                + "Android " + Build.VERSION.SDK_INT + " · Cube Clash 0.3.0\n\n" + report);
         message.setTextIsSelectable(true);
         message.setTextSize(14);
         message.setTextColor(0xfff8fbee);
