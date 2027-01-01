@@ -1,8 +1,14 @@
-# Cube Clash – Android 0.4.1
+# Cube Clash – Android 0.5.0
 
 Eigenständiges natives Android-Spiel im farbenfrohen Voxel-Fantasy-Stil.
 
-## Neu in Version 0.4.1
+## Neu in Version 0.5.0
+- Decks und Sammlung sind getrennte, eigenständige Ansichten. Fünf dauerhaft gespeicherte Decks mit jeweils zehn Plätzen; Deck 1 übernimmt den bisherigen Spielstand, Decks 2–5 starten leer.
+- Sammlung mit einzeln aktivierbaren Filtern für Besitz, Kartentyp, Seltenheit, Upgrade-Verfügbarkeit und aktives Deck. Innerhalb einer Kategorie gilt ODER, zwischen Kategorien UND.
+- Kampfessenz: vorläufig 1 Punkt je 3 Sekunden, maximal 12. Anzeige der durchschnittlichen Kartenkosten und entsprechenden Ladezeit pro Deck. Testvorschau erlaubt das Ausgeben von Essenz für Deckkarten; Regeneration stoppt bei 12 ohne gespeicherten Überschuss. Kein echter Kampf; Kartenessenz für Upgrades bleibt getrennt.
+- Development nur im Einstellungsmenü (Zahnrad oben rechts) des separaten Test-Spielstands; kein DEV-Button neben Kämpfen. Normale Spielstände behalten ihre Ressourcen.
+
+## Vorhanden seit Version 0.4.1
 - Development schaltet alle zwölf Karten frei; auch bestehende Test-Spielstände erhalten die fehlenden Karten mit Level 1 und einer Kartenessenz. Die Deckbelegung bleibt erhalten; der Startmodus bleibt unverändert.
 - Lebenspunkte pro Einheit werden in der Kartenübersicht und im Werteblatt auf dem aktuellen Level angezeigt. Zauber haben keine eigenen Lebenspunkte.
 - Beschriftungen und Werte werden anhand echter Schriftmetriken in unabhängigen, gepolsterten Textbereichen platziert; Karten-Typ, Seltenheit und LP haben eigene Boxen.
@@ -11,7 +17,7 @@ Eigenständiges natives Android-Spiel im farbenfrohen Voxel-Fantasy-Stil.
 - Überarbeitete, eigenständige Karten-GUI mit großem Voxel-Artwork, kompakten Infos, zweispaltigen Stat-Kacheln und Fortschrittsanzeige.
 - Startkarten besitzen je **eine** Kartenessenz. Die alte vorläufige Zuteilung wird einmalig auf 1 gesetzt; Level und Guthaben bleiben bei einer kompatiblen Installation erhalten. Gesperrte Karten besitzen 0 Essenz.
 - Deckkarten entfernen, einen bestimmten freien Slot wählen oder freie Slots direkt antippen. Keine Duplikate oder gesperrten Karten. Zehn Slots werden lokal gespeichert.
-- Debug-APK: Nach dem Laden Start oder Development wählen. Development besitzt einen separaten lokalen Spielstand und einen DEV-Button auf der Startseite für +1.000/+10.000 Gold und +50/+250 Rubine. Release-Builds starten normal ohne diese Funktionen.
+- Debug-APK: Nach dem Laden Start oder Development wählen. Development besitzt einen separaten lokalen Spielstand und einen Testbereich im Einstellungsmenü für +1.000/+10.000 Gold und +50/+250 Rubine. Release-Builds starten normal ohne diese Funktionen.
 - Kartenessenz verdienen und Karten freischalten folgen mit dem Belohnungssystem. Bis dahin reichen die Startessenzmengen noch nicht für Upgrades.
 
 ## Vorhanden seit Version 0.3.0
@@ -29,9 +35,9 @@ Eigenständiges natives Android-Spiel im farbenfrohen Voxel-Fantasy-Stil.
 - Startprofil: Level 1, 0/100 XP, 10.000 Gold, 250 Rubine und 0 Siege.
 - Navigation: Start, Karten, Clans, Shop, Event. Start bleibt auf dem ersten Reiter.
 - Wechsel Start/Karten durch Antippen oder Wischen, flüssige horizontale Slide-Animation.
-- Clans, Shop, Event, Kämpfen und Einstellungen bleiben ohne Funktion.
+- Clans, Shop, Event und Kämpfen bleiben ohne Funktion.
 
 ## Build
 GitHub Actions kompiliert den Java-Quellcode mit Gradle 8.9 und SDK 35. Die Originalgrafiken befinden sich als WebP in den Android-Ressourcen. Alle Bilder sind offline verfügbar; keine Internetberechtigung.
 
-Der CI-Test installiert die APK im API-35-Emulator, prüft die Moduswahl, Karten-Info und Werteblatt, blockierte Upgrades, Deckbearbeitung, getrennte Testwährungen und lokale Speicherung nach einem Prozessneustart. APK und Testaufnahmen werden als separate Artefakte bereitgestellt. Kompatibilitäts- und Startdiagnose aus 0.1.1 bleiben erhalten.
+Der CI-Test installiert die APK im API-35-Emulator, prüft die Moduswahl, Karten-Info und Werteblatt, Deckwechsel, Filter, Kampfessenz-Testvorschau, getrennte Testwährungen und lokale Speicherung nach einem Prozessneustart. APK und Testaufnahmen werden als separate Artefakte bereitgestellt. Kompatibilitäts- und Startdiagnose aus 0.1.1 bleiben erhalten.

@@ -53,12 +53,20 @@ public final class CubeClashView extends View {
     private boolean switching;
     private float downX, downY;
     private boolean touchCancelled;
-    private static final int NONE=0, UPGRADE=2, INFO=3, SLOTS=4, PICK_CARD=5, DEV_TOOLS=6;
+    private static final int NONE=0, UPGRADE=2, INFO=3, SLOTS=4, PICK_CARD=5, DEV_TOOLS=6, SETTINGS=7, FILTER=8, ESSENCE_PREVIEW=9;
     private static final int CLOSE=10, OPEN_UPGRADE=11, CONFIRM=13, TAB_GENERAL=14, TAB_STATS=15,
         DECK_ACTION=16, START_NORMAL=17, START_DEV=18, MODE_SWITCH=19,
         GOLD_SMALL=20, GOLD_LARGE=21, RUBY_SMALL=22, RUBY_LARGE=23,
-        EMPTY_SLOT=100, ADD_SLOT=200, PICK_ID=300;
+        EMPTY_SLOT=100, ADD_SLOT=200, PICK_ID=300,
+        DECK_SELECT=400, SHOW_DECKS=405, SHOW_COLLECTION=406, OPEN_FILTER=407,
+        OPEN_DEV=408, CLEAR_FILTER=409, PREVIEW=410, FILTER_TOGGLE=500, TEST_CARD=600;
     private int selectedSlot=-1;
+    private boolean collection=false;
+    private int filters=0;
+    private float cardContentTop;
+    private BattleEssence preview;
+    private final String[] filterLabels={"Freigeschaltet","Gesperrt","Einheiten","Zauber","Gebäude","Erde","Gold","Saphir","Upgrade verfügbar","Im aktiven Deck"};
+    private final ArrayList<Hit> cardControls=new ArrayList<>();
     private int overlay=NONE, selectedCard=-1, infoTab=0;
     private float cardsScroll=0, maxScroll=0, scrollAtDown;
     private boolean verticalDrag;
@@ -173,7 +181,7 @@ public final class CubeClashView extends View {
                 downX=x;downY=y;touchCancelled=false;verticalDrag=false;scrollAtDown=cardsScroll;
                 return true;
             case MotionEvent.ACTION_MOVE:
-                if(!modeChoice && overlay==NONE && page==CARDS && !switching && downY>headerY()+54 && downY<navY()-2){
+                if(!modeChoice && overlay==NONE && page==CARDS && !switching && downY>=cardContentTop && downY<navY()-2){
                     float dx=x-downX,dy=y-downY;
                     if(verticalDrag||(Math.abs(dy)>10&&Math.abs(dy)>Math.abs(dx)*1.1f)){
                         verticalDrag=true;cardsScroll=Math.max(0,Math.min(maxScroll,scrollAtDown-dy));invalidate();
@@ -203,10 +211,14 @@ public final class CubeClashView extends View {
                     if(tab==0)selectPage(HOME);else if(tab==1)selectPage(CARDS);
                     performClick();return true;
                 }
-                if(tap&&page==HOME&&profile.development&&BuildConfig.DEBUG&&x>=314&&x<=390&&y>=navY()-89&&y<=navY()-29){
-                    overlay=DEV_TOOLS;notice="";modalHits.clear();invalidate();return true;
+                if(tap&&page==HOME&&x>=321&&x<=371&&y>=headerY()+87&&y<=headerY()+132){
+                    overlay=SETTINGS;notice="";modalHits.clear();invalidate();return true;
                 }
                 if(tap&&page==CARDS&&y>headerY()+54&&y<navY()-2){
+                    for(Hit hit:cardControls)if(hit.rect.contains(x,y)){
+                        cardControl(hit.action);performClick();return true;
+                    }
+                    if(y<cardContentTop)return true;
                     for(Hit hit:cardHits)if(hit.rect.contains(x,y)){
                         notice="";modalHits.clear();
                         if(hit.action>=EMPTY_SLOT&&hit.action<EMPTY_SLOT+10){
@@ -226,7 +238,7 @@ public final class CubeClashView extends View {
     boolean handleBack(){
         if(loading||modeChoice)return false;
         if(overlay!=NONE){
-            if(overlay==UPGRADE||overlay==SLOTS)overlay=INFO;else overlay=NONE;
+            if(overlay==UPGRADE||overlay==SLOTS)overlay=INFO;else if(overlay==DEV_TOOLS)overlay=SETTINGS;else overlay=NONE;
             modalHits.clear();notice="";invalidate();return true;
         }
         if(page==CARDS&&!switching){selectPage(HOME);return true;}
@@ -244,7 +256,7 @@ public final class CubeClashView extends View {
         if(!BuildConfig.DEBUG&&dev)return;
         profile=new PlayerProfile(getContext(),dev);
         modeChoice=false;overlay=NONE;selectedCard=-1;selectedSlot=-1;
-        cardsScroll=0;page=HOME;previousPage=HOME;switching=false;notice="";
+        cardsScroll=0;collection=false;filters=0;preview=null;page=HOME;previousPage=HOME;switching=false;notice="";
         Log.i("CubeClash","Mode: "+(profile.development?"DEVELOPMENT":"START"));
         announcePage();modalHits.clear();invalidate();
     }
@@ -256,7 +268,21 @@ public final class CubeClashView extends View {
             return;
         }
         if(action==CLOSE){handleBack();return;}
-        if(overlay==DEV_TOOLS){
+        if(overlay==SETTINGS){
+            if(action==OPEN_DEV&&BuildConfig.DEBUG&&profile.development){overlay=DEV_TOOLS;Log.i("CubeClash","Development settings opened");}
+            else if(action==MODE_SWITCH)goToModeChoice();
+        }else if(overlay==FILTER){
+            if(action==CLEAR_FILTER)filters=0;
+            else if(action>=FILTER_TOGGLE&&action<FILTER_TOGGLE+filterLabels.length)filters^=1<<(action-FILTER_TOGGLE);
+            cardsScroll=0;
+            Log.i("CubeClash","Collection filters: "+filters+" results "+filteredCount());
+        }else if(overlay==ESSENCE_PREVIEW){
+            if(action>=TEST_CARD&&action<TEST_CARD+CardCatalog.ALL.length){
+                int id=action-TEST_CARD;
+                if(profile.deckSlot(id)>=0&&preview.spend(CardCatalog.ALL[id].cost,SystemClock.uptimeMillis()))
+                    Log.i("CubeClash","Essence test spent: "+CardCatalog.ALL[id].cost+" balance "+preview.balance());
+            }
+        }else if(overlay==DEV_TOOLS){
             if(!BuildConfig.DEBUG||!profile.development){overlay=NONE;return;}
             if(action==MODE_SWITCH){goToModeChoice();return;}
             boolean changed=false;
@@ -358,6 +384,9 @@ public final class CubeClashView extends View {
         currency(c,284,y,102,48,false,profile.rubies);
         nav(c,nav);
         if(overlay==DEV_TOOLS)drawDevTools(c);
+        else if(overlay==SETTINGS)drawSettings(c);
+        else if(overlay==FILTER)drawFilters(c);
+        else if(overlay==ESSENCE_PREVIEW)drawEssencePreview(c);
         else if(overlay==SLOTS||overlay==PICK_CARD)drawDeckPicker(c);
         else if(overlay!=NONE)drawCardOverlay(c);
     }
@@ -374,9 +403,6 @@ public final class CubeClashView extends View {
         arena(c,plaqueY);
         battle(c,battleY,time);
         if(BuildConfig.DEBUG&&profile.development){
-            panel(c,314,battleY,76,60,8,0xff46355b,0xffe6bcff);
-            gear(c,352,battleY+20,11);
-            text(c,"DEV",352,battleY+46,15,WHITE,heavy,Paint.Align.CENTER);
             panel(c,15,y+157,116,22,5,0xff3e2e54,0xffdd9aff);
             text(c,"DEVELOPMENT",73,y+172,11,0xfff0d7ff,heavy,Paint.Align.CENTER);
         }
@@ -462,51 +488,111 @@ public final class CubeClashView extends View {
         }
     }
 
+    private void cardControl(int action){
+        if(action==SHOW_DECKS||action==SHOW_COLLECTION){
+            collection=action==SHOW_COLLECTION;cardsScroll=0;
+            Log.i("CubeClash","Card section: "+(collection?"COLLECTION":"DECKS"));
+        }else if(action>=DECK_SELECT&&action<DECK_SELECT+PlayerProfile.MAX_DECKS){
+            if(profile.selectDeck(action-DECK_SELECT)){cardsScroll=0;Log.i("CubeClash","Active deck: "+(profile.activeDeck+1));}
+        }else if(action==OPEN_FILTER){overlay=FILTER;modalHits.clear();}
+        else if(action==PREVIEW){preview=new BattleEssence(BattleEssence.CAP,SystemClock.uptimeMillis());overlay=ESSENCE_PREVIEW;modalHits.clear();}
+        invalidate();
+    }
+    private boolean matchesFilter(int id){
+        CardCatalog.Card card=CardCatalog.ALL[id];
+        int ownership=filters&3, types=filters&28, rarity=filters&224;
+        int kind=card.spell()?8:card.type.equals("Gebäude")?16:4;
+        if(ownership!=0&&(ownership&(profile.owned(id)?1:2))==0)return false;
+        if(types!=0&&(types&kind)==0)return false;
+        if(rarity!=0&&(rarity&(32<<card.rarity.rank))==0)return false;
+        if((filters&256)!=0&&!profile.canUpgrade(id))return false;
+        return (filters&512)==0||profile.deckSlot(id)>=0;
+    }
+    private int filteredCount(){int n=0;for(int id=0;id<CardCatalog.ALL.length;id++)if(matchesFilter(id))n++;return n;}
+    private String decimalOne(double value){return String.format(Locale.GERMANY,"%.1f",value);}
+    private void sectionTab(Canvas c,float x,float y,float w,String label,boolean active,int action){
+        panel(c,x,y,w,44,8,active?0xff285e62:0xee182b48,active?MINT:0xff577893);
+        if(active)fill(c,x+12,y+40,x+w-12,y+42,MINT);
+        outlined(c,label,x+w/2,y+29,19,active?WHITE:MUTED,INK,1.3f,heavy,Paint.Align.CENTER);
+        cardControls.add(new Hit(x,y,x+w,y+44,action));
+    }
     private void cardsPage(Canvas c,float y,float nav,float time) {
-        final float deckTop=y+90, dw=70, dh=90, gap=7;
-        final float collectionHeader=deckTop+2*(dh+gap)+14;
-        final float collectionTop=collectionHeader+48;
-        final float cw=116,ch=156;
-        float totalBottom=collectionTop+4*(ch+9)+12;
-        maxScroll=Math.max(0,totalBottom-(nav-5));
-        cardsScroll=Math.max(0,Math.min(maxScroll,cardsScroll));
-        cardHits.clear();
-        c.save();c.clipRect(0,y-3,WIDTH,nav-3);c.translate(0,-cardsScroll);
-        panel(c,15,y,370,60,9,0xf21d326a,0xff7bafff);
-        cardsIcon(c,44,y+30,20,0xffc7d7ff);
-        outlined(c,"KARTEN",76,y+39,27,WHITE,0xff101d45,2.6f,heavy,Paint.Align.LEFT);
-        text(c,profile.ownedCount()+" / 12",368,y+38,15,MUTED,bold,Paint.Align.RIGHT);
-        outlined(c,"DECK",22,deckTop-7,16,GOLD,INK,2,heavy,Paint.Align.LEFT);
-        outlined(c,profile.deckCount()+" / 10",377,deckTop-7,15,WHITE,INK,1.8f,bold,Paint.Align.RIGHT);
-        for(int i=0;i<10;i++){
-            int id=profile.deck[i], col=i%5,row=i/5;
-            float x=11+col*77.5f, yy=deckTop+row*(dh+gap);
-            if(id>=0&&profile.owned(id)){
-                drawCard(c,id,x,yy,dw,dh,true);
-                cardHits.add(new Hit(x,yy-cardsScroll,x+dw,yy+dh-cardsScroll,id));
-            }else{
-                panel(c,x,yy,dw,dh,8,0xda182a55,0xff5874aa);
-                line(c,x+dw/2-9,yy+dh/2,x+dw/2+9,yy+dh/2,2.4f,0xff7e98c2);
-                line(c,x+dw/2,yy+dh/2-9,x+dw/2,yy+dh/2+9,2.4f,0xff7e98c2);
-                text(c,"Platz "+(i+1),x+dw/2,yy+dh-8,11,MUTED,bold,Paint.Align.CENTER);
-                cardHits.add(new Hit(x,yy-cardsScroll,x+dw,yy+dh-cardsScroll,EMPTY_SLOT+i));
+        cardHits.clear();cardControls.clear();
+        sectionTab(c,14,y,181,"Decks",!collection,SHOW_DECKS);
+        sectionTab(c,205,y,181,"Sammlung",collection,SHOW_COLLECTION);
+        float head=y+53;
+        if(collection){
+            int count=filteredCount();
+            panel(c,14,head,372,56,8,0xf21a3645,0xff639caa);
+            text(c,profile.ownedCount()+" / 12 gesammelt",26,head+22,15,WHITE,heavy,Paint.Align.LEFT);
+            text(c,count+" Karten sichtbar",26,head+42,12,MUTED,bold,Paint.Align.LEFT);
+            String label=filters==0?"Filter":"Filter · "+Integer.bitCount(filters);
+            panel(c,270,head+9,104,38,7,filters==0?0xff34586b:0xff257762,filters==0?0xffa3bcc9:MINT);
+            text(c,label,322,head+34,15,WHITE,heavy,Paint.Align.CENTER);
+            cardControls.add(new Hit(270,head+9,374,head+47,OPEN_FILTER));
+            cardContentTop=head+65;
+            final float cw=116,ch=156;
+            float total=cardContentTop+Math.max(1,(count+2)/3)*(ch+9)+8;
+            maxScroll=Math.max(0,total-(nav-5));cardsScroll=Math.max(0,Math.min(maxScroll,cardsScroll));
+            c.save();c.clipRect(0,cardContentTop,WIDTH,nav-3);c.translate(0,-cardsScroll);
+            int n=0;
+            for(int id=0;id<CardCatalog.ALL.length;id++)if(matchesFilter(id)){
+                float x=14+(n%3)*125, yy=cardContentTop+(n/3)*(ch+9);n++;
+                drawCard(c,id,x,yy,cw,ch,false);cardHits.add(new Hit(x,yy-cardsScroll,x+cw,yy+ch-cardsScroll,id));
             }
+            if(count==0){
+                panel(c,14,cardContentTop+12,372,126,9,0xee193642,LINE);
+                text(c,"Keine passenden Karten",200,cardContentTop+60,19,WHITE,heavy,Paint.Align.CENTER);
+                text(c,"Filter anpassen oder zurücksetzen.",200,cardContentTop+87,13,MUTED,bold,Paint.Align.CENTER);
+            }
+            c.restore();
+        }else{
+            for(int i=0;i<PlayerProfile.MAX_DECKS;i++){
+                float x=14+i*75.5f;boolean active=i==profile.activeDeck;
+                panel(c,x,head,70,53,7,active?0xff69552f:0xee20384b,active?GOLD:0xff648599);
+                text(c,"Deck "+(i+1),x+35,head+22,14,active?WHITE:MUTED,heavy,Paint.Align.CENTER);
+                text(c,profile.deckCount(i)+"/10",x+35,head+40,12,active?GOLD:MUTED,bold,Paint.Align.CENTER);
+                cardControls.add(new Hit(x,head,x+70,head+53,DECK_SELECT+i));
+            }
+            cardContentTop=head+62;
+            final float dw=70,dh=112,gap=8,deckTop=cardContentTop+27;
+            float summary=deckTop+2*(dh+gap)+5,total=summary+170;
+            maxScroll=Math.max(0,total-(nav-5));cardsScroll=Math.max(0,Math.min(maxScroll,cardsScroll));
+            c.save();c.clipRect(0,cardContentTop,WIDTH,nav-3);c.translate(0,-cardsScroll);
+            outlined(c,"AKTIVES DECK "+(profile.activeDeck+1),15,deckTop-9,15,GOLD,INK,1.5f,heavy,Paint.Align.LEFT);
+            text(c,profile.deckCount()+" / 10 Plätze",384,deckTop-9,14,WHITE,bold,Paint.Align.RIGHT);
+            for(int i=0;i<10;i++){
+                int id=profile.deck[i];float x=11+(i%5)*77.5f,yy=deckTop+(i/5)*(dh+gap);
+                if(profile.owned(id)){drawCard(c,id,x,yy,dw,dh,true);cardHits.add(new Hit(x,yy-cardsScroll,x+dw,yy+dh-cardsScroll,id));}
+                else{
+                    panel(c,x,yy,dw,dh,8,0xdf172e43,0xff577e94);
+                    circle(c,x+dw/2,yy+dh*.42f,16,0xff294b5a);
+                    line(c,x+dw/2-9,yy+dh*.42f,x+dw/2+9,yy+dh*.42f,2.4f,MINT);
+                    line(c,x+dw/2,yy+dh*.42f-9,x+dw/2,yy+dh*.42f+9,2.4f,MINT);
+                    text(c,"Platz "+(i+1),x+dw/2,yy+dh-11,11,MUTED,bold,Paint.Align.CENTER);
+                    cardHits.add(new Hit(x,yy-cardsScroll,x+dw,yy+dh-cardsScroll,EMPTY_SLOT+i));
+                }
+            }
+            panel(c,14,summary,372,163,10,0xf0193645,0xff74c6b8);
+            text(c,"KAMPFESSENZ",28,summary+23,15,MINT,heavy,Paint.Align.LEFT);
+            int count=profile.deckCount();double avg=profile.averageDeckCost();
+            propertyBox(c,26,summary+33,108,52,"1 Essenz",decimalOne(BattleEssence.secondsPerUnit())+" s",MINT);
+            propertyBox(c,146,summary+33,108,52,"Ø Kartenkosten",count==0?"—":decimalOne(avg),GOLD);
+            propertyBox(c,266,summary+33,108,52,"Ø Ladezeit",count==0?"—":decimalOne(avg*BattleEssence.secondsPerUnit())+" s",WHITE);
+            text(c,"Max. 12 Essenz  ·  36 s von leer bis voll",28,summary+105,13,MUTED,bold,Paint.Align.LEFT);
+            float yy=summary+117;
+            panel(c,26,yy,348,34,6,0xff28655d,MINT);
+            text(c,"Essenz testen",200,yy+23,15,WHITE,heavy,Paint.Align.CENTER);
+            if(yy-cardsScroll>=cardContentTop&&yy+34-cardsScroll<=nav-3)
+                cardControls.add(new Hit(26,yy-cardsScroll,374,yy+34-cardsScroll,PREVIEW));
+            c.restore();
         }
-        panel(c,15,collectionHeader,370,40,8,0xf21d326a,0xff759fff);
-        text(c,"SAMMLUNG",27,collectionHeader+26,15,GOLD,heavy,Paint.Align.LEFT);
-        text(c,profile.ownedCount()+" von 12",372,collectionHeader+26,14,WHITE,bold,Paint.Align.RIGHT);
-        for(int i=0;i<CardCatalog.ALL.length;i++){
-            int col=i%3,row=i/3;float x=14+col*125, yy=collectionTop+row*(ch+9);
-            drawCard(c,i,x,yy,cw,ch,false);
-            cardHits.add(new Hit(x,yy-cardsScroll,x+cw,yy+ch-cardsScroll,i));
-        }
-        c.restore();
         if(maxScroll>0){
-            float trackH=nav-y-10, thumb=Math.max(22,trackH*trackH/(trackH+maxScroll));
+            float trackH=nav-cardContentTop-7,thumb=Math.max(22,trackH*trackH/(trackH+maxScroll));
             if(trackH>0){
-                round(c,392,y+2,395,nav-8,2,0x55223355);
-                float thumbY=y+2+(trackH-thumb)*cardsScroll/maxScroll;
-                round(c,392,thumbY,395,thumbY+thumb,2,0xffb5cfff);
+                round(c,392,cardContentTop,395,nav-7,2,0x55223355);
+                float thumbY=cardContentTop+(trackH-thumb)*cardsScroll/maxScroll;
+                round(c,392,thumbY,395,thumbY+thumb,2,0xff80cfc3);
             }
         }
     }
@@ -609,6 +695,77 @@ public final class CubeClashView extends View {
         text(c,desc,x+16,y+41,12,0xffdce9e9,bold,Paint.Align.LEFT);
         line(c,x+w-23,y+18,x+w-16,y+26,2,edge);line(c,x+w-16,y+26,x+w-23,y+34,2,edge);
         modalHits.add(new Hit(x,y,x+w,y+hh,action));
+    }
+    private void drawSettings(Canvas c){
+        modalHits.clear();fill(c,0,0,WIDTH,h,0xc006102b);
+        float height=profile.development&&BuildConfig.DEBUG?240:185,y=h*.5f-height/2;
+        panel(c,18,y,364,height,12,0xff193642,0xff74c6b8);
+        text(c,"EINSTELLUNGEN",34,y+30,21,WHITE,heavy,Paint.Align.LEFT);
+        closeButton(c,340,y+8);
+        text(c,profile.development?"Test-Spielstand":"Normaler Spielstand",34,y+57,13,MUTED,bold,Paint.Align.LEFT);
+        if(profile.development&&BuildConfig.DEBUG){
+            modeButton(c,34,y+76,332,58,"Development","Test-Ressourcen verwalten",OPEN_DEV,0xff50416d,0xffd5b5ff);
+            actionButton(c,34,y+150,332,48,"Modus wechseln",MODE_SWITCH,true,0xff3f536b,0xffc7d9f3);
+        }else if(BuildConfig.DEBUG){
+            actionButton(c,34,y+87,332,48,"Modus wechseln",MODE_SWITCH,true,0xff3f536b,0xffc7d9f3);
+        }
+    }
+    private void filterOption(Canvas c,int index,float x,float y,float w,float hh){
+        boolean checked=(filters&(1<<index))!=0;
+        panel(c,x,y,w,hh,6,checked?0xff28675d:0xff243f50,checked?MINT:0xff527b88);
+        panel(c,x+8,y+(hh-20)/2,20,20,4,checked?0xff58c1a8:INK,checked?MINT:LINE);
+        if(checked)text(c,"✓",x+18,y+hh/2+5,15,INK,heavy,Paint.Align.CENTER);
+        boundedText(c,filterLabels[index],x+34,y+3,x+w-5,y+hh-3,13,WHITE,bold,Paint.Align.LEFT);
+        modalHits.add(new Hit(x,y,x+w,y+hh,FILTER_TOGGLE+index));
+    }
+    private void drawFilters(Canvas c){
+        modalHits.clear();fill(c,0,0,WIDTH,h,0xc006102b);
+        float height=440,y=h*.5f-height/2;
+        panel(c,18,y,364,height,12,0xff193642,0xff74c6b8);
+        text(c,"SAMMLUNGSFILTER",34,y+29,20,WHITE,heavy,Paint.Align.LEFT);
+        closeButton(c,340,y+8);
+        text(c,"Besitz",34,y+60,13,MINT,heavy,Paint.Align.LEFT);
+        filterOption(c,0,34,y+68,160,40);filterOption(c,1,206,y+68,160,40);
+        text(c,"Kartentyp",34,y+131,13,MINT,heavy,Paint.Align.LEFT);
+        for(int i=0;i<3;i++)filterOption(c,i+2,34+i*112,y+139,106,38);
+        text(c,"Seltenheit",34,y+200,13,MINT,heavy,Paint.Align.LEFT);
+        for(int i=0;i<3;i++)filterOption(c,i+5,34+i*112,y+208,106,38);
+        text(c,"Weitere Filter",34,y+268,13,MINT,heavy,Paint.Align.LEFT);
+        filterOption(c,8,34,y+276,332,38);filterOption(c,9,34,y+320,332,38);
+        text(c,filteredCount()+" von 12 Karten",200,y+380,13,MUTED,bold,Paint.Align.CENTER);
+        actionButton(c,34,y+391,160,36,"Zurücksetzen",CLEAR_FILTER,true,0xff40586a,LINE);
+        actionButton(c,206,y+391,160,36,"Fertig",CLOSE,true,0xff28665c,MINT);
+    }
+    private void drawEssencePreview(Canvas c){
+        modalHits.clear();fill(c,0,0,WIDTH,h,0xc006102b);
+        if(preview==null)preview=new BattleEssence(BattleEssence.CAP,SystemClock.uptimeMillis());
+        preview.update(SystemClock.uptimeMillis());
+        float y=h*.5f-196;
+        panel(c,18,y,364,392,12,0xff193642,0xff74c6b8);
+        text(c,"KAMPFESSENZ-TEST",34,y+30,20,WHITE,heavy,Paint.Align.LEFT);
+        closeButton(c,340,y+8);
+        text(c,"Vorschau – noch kein Kampf",34,y+54,13,MUTED,bold,Paint.Align.LEFT);
+        text(c,preview.balance()+" / "+BattleEssence.CAP,34,y+88,25,WHITE,heavy,Paint.Align.LEFT);
+        text(c,preview.balance()==BattleEssence.CAP?"Voll":"Nächste Essenz: "+decimalOne((1-preview.progress())*BattleEssence.secondsPerUnit())+" s",366,y+86,13,MINT,bold,Paint.Align.RIGHT);
+        for(int i=0;i<BattleEssence.CAP;i++){
+            float x=34+i*28;
+            panel(c,x,y+100,23,27,4,0xff192838,0xff537d90);
+            float f=i<preview.balance()?1:i==preview.balance()?preview.progress():0;
+            if(f>0)round(c,x+3,y+124-21*f,x+20,y+124,2,0xff55c8a9);
+        }
+        text(c,"Tippe auf eine Karte, um Essenz zu verbrauchen.",34,y+150,12,MUTED,bold,Paint.Align.LEFT);
+        for(int i=0;i<10;i++){
+            int id=profile.deck[i];float x=29+(i%5)*69,yy=y+163+(i/5)*103;
+            if(profile.owned(id)){
+                drawCard(c,id,x,yy,64,92,true);
+                if(preview.balance()>=CardCatalog.ALL[id].cost)modalHits.add(new Hit(x,yy,x+64,yy+92,TEST_CARD+id));
+                else fill(c,x+3,yy+3,x+61,yy+89,0xa5112430);
+            }else{
+                panel(c,x,yy,64,92,6,0xff203747,LINE);
+                text(c,"—",x+32,yy+51,17,MUTED,bold,Paint.Align.CENTER);
+            }
+        }
+        text(c,"Deck "+(profile.activeDeck+1)+" · 1 Essenz alle "+decimalOne(BattleEssence.secondsPerUnit())+" s",200,y+378,13,MINT,bold,Paint.Align.CENTER);
     }
     private void drawDevTools(Canvas c){
         modalHits.clear();fill(c,0,0,WIDTH,h,0xc006102b);
@@ -894,6 +1051,7 @@ public final class CubeClashView extends View {
         line(c,309,y+12,309,y+77,1.2f,0xff6984bf);
         panel(c,321,y+25,50,45,7,0xff415d98,0xffa9c5ff);
         gear(c,346,y+47,13);
+        if(profile.development&&BuildConfig.DEBUG)circle(c,365,y+30,4,0xffe8b3ff);
     }
     private void arena(Canvas c,float y) {
         // Original sign beneath the floating collectible arena model.

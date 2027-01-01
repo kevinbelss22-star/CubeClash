@@ -13,7 +13,10 @@ final class PlayerProfile {
     int level=1,xp=0,xpRequired=100,gold=10000,rubies=250,wins=0;
     final int[] levels=new int[CardCatalog.ALL.length];
     final int[] essence=new int[CardCatalog.ALL.length];
-    final int[] deck=CardCatalog.initialDeck();
+    static final int MAX_DECKS=5, DECK_SIZE=10;
+    final int[][] decks=new int[MAX_DECKS][DECK_SIZE];
+    int activeDeck;
+    int[] deck;
     private final SharedPreferences preferences;
 
     PlayerProfile(Context context){this(context,false);}
@@ -35,27 +38,42 @@ final class PlayerProfile {
             essence[i]=levels[i]==0?0:(migrate||newlyUnlocked)?START_ESSENCE:Math.max(0,preferences.getInt("essence_"+card.id,START_ESSENCE));
             initial.putInt("level_"+card.id,levels[i]).putInt("essence_"+card.id,essence[i]);
         }
-        boolean[] seen=new boolean[levels.length];
-        for(int i=0;i<deck.length;i++){
-            int id=preferences.getInt("deck_"+i,deck[i]);
-            deck[i]=id>=0&&id<levels.length&&owned(id)&&!seen[id]?id:-1;
-            if(deck[i]>=0)seen[deck[i]]=true;
-            initial.putInt("deck_"+i,deck[i]);
+        activeDeck=Math.max(0,Math.min(MAX_DECKS-1,preferences.getInt("active_deck",0)));
+        for(int d=0;d<MAX_DECKS;d++){
+            int[] defaults=d==0?CardCatalog.initialDeck():new int[DECK_SIZE];
+            if(d!=0)java.util.Arrays.fill(defaults,-1);
+            boolean[] seen=new boolean[levels.length];
+            for(int i=0;i<DECK_SIZE;i++){
+                int id=preferences.getInt(deckKey(d,i),defaults[i]);
+                decks[d][i]=id>=0&&id<levels.length&&owned(id)&&!seen[id]?id:-1;
+                if(decks[d][i]>=0)seen[decks[d][i]]=true;
+                initial.putInt(deckKey(d,i),decks[d][i]);
+            }
         }
+        deck=decks[activeDeck];
+        initial.putInt("active_deck",activeDeck);
         initial.commit();
     }
     boolean owned(int id){return id>=0&&id<levels.length&&levels[id]>0;}
     int ownedCount(){int n=0;for(int l:levels)if(l>0)n++;return n;}
-    int deckCount(){int n=0;for(int i:deck)if(owned(i))n++;return n;}
+    private String deckKey(int d,int slot){return d==0?"deck_"+slot:"deck_"+d+"_slot_"+slot;}
+    boolean selectDeck(int index){
+        if(index<0||index>=MAX_DECKS)return false;
+        if(!preferences.edit().putInt("active_deck",index).commit())return false;
+        activeDeck=index;deck=decks[index];return true;
+    }
+    int deckCount(){return deckCount(activeDeck);}
+    int deckCount(int index){int n=0;for(int i:decks[index])if(owned(i))n++;return n;}
+    double averageDeckCost(){int sum=0,count=deckCount();for(int id:deck)if(owned(id))sum+=CardCatalog.ALL[id].cost;return count==0?0:sum/(double)count;}
     int deckSlot(int id){for(int i=0;i<deck.length;i++)if(deck[i]==id&&id>=0)return i;return -1;}
     boolean addToDeck(int id,int slot){
         if(!owned(id)||slot<0||slot>=deck.length||deck[slot]!=-1||deckSlot(id)>=0)return false;
-        if(!preferences.edit().putInt("deck_"+slot,id).commit())return false;
+        if(!preferences.edit().putInt(deckKey(activeDeck,slot),id).commit())return false;
         deck[slot]=id;return true;
     }
     boolean removeFromDeck(int id){
         int slot=deckSlot(id);
-        if(slot<0||!preferences.edit().putInt("deck_"+slot,-1).commit())return false;
+        if(slot<0||!preferences.edit().putInt(deckKey(activeDeck,slot),-1).commit())return false;
         deck[slot]=-1;return true;
     }
     boolean canUpgrade(int id){
